@@ -5,7 +5,7 @@
    ========================================================= */
 window.REVIEWS_CONFIG = {
   /* معرّف جدول Google (الجزء الطويل في رابط الجدول) */
-  sheetId: '1GcFVgpFtfVjecQfs6DF_LiqO16P2UcmQhecG7Ki-3pI',
+  sheetId: '1wcMdMqoUOcR6qxwbiqf6oYMl2Ebe9kARQ48EkJR788E',
 
   /* اسم الورقة داخل الجدول التي تحمل الردود.
      إذا لم يوجد هذا الاسم يقرأ الموقع أول ورقة في الجدول. */
