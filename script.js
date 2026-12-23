@@ -5,6 +5,15 @@
    6) الرابط النشط في القائمة   7) زر العودة للأعلى
    8) حركة خفيفة للصورة مع الماوس
    ========================================================= */
+  /* mirror: relative links that work from root and from inside /articles */
+  /* داخل مجلد articles تُحسب الروابط من داخله، وخارجه تُسبق باسمه.
+     الحالة الوحيدة المخادعة هي /articles بلا شرطة مائلة، فالمتصفح
+     يحسب الروابط ساعتها من الجذر لا من داخل المجلد. */
+  const IN_ART = /\/articles(\/|$)/.test(location.pathname);
+  const AT_DIR_NO_SLASH = /\/articles$/.test(location.pathname);
+  const ART_DIR = IN_ART && !AT_DIR_NO_SLASH ? '' : 'articles/';
+  const ART_PAGE = ART_DIR + 'index.html';
+
 
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -43,6 +52,167 @@ document.querySelectorAll('[data-placeholder-link]').forEach((link) => {
   });
 });
 
+/* ---------- 3.5) المكتبة المعرفية ----------
+   يبني بطاقات السلاسل في الصفحة الرئيسية، وقائمة المقالات في
+   articles.html، من ملف data/articles.js.
+   يعمل قبل القسم 4 عمدًا، حتى تلتقط حركةُ الظهور البطاقاتِ الجديدة. */
+(() => {
+  const DATA = window.ARTICLES_DATA;
+  if (!DATA) return;
+
+  /* مصدرا المقالات:
+     1) ملفات HTML في مجلد articles، مفهرسة في data/articles.js
+     2) صفوف في جدول Google، تصل لاحقًا عبر articles-sheet.js
+     المصدر الثاني غير متزامن، فالعرض كله مبنيّ ليُعاد تشغيله
+     عند وصوله، بدل أن يُرسم مرة واحدة عند التحميل. */
+
+  const esc = (s) =>
+    String(s == null ? '' : s).replace(/[&<>"']/g, (c) =>
+      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])
+    );
+
+  // المسودات لا تظهر على الموقع
+  const filePosts = (DATA.articles || []).filter((a) => a.status !== 'draft');
+  let posts = filePosts.slice();
+
+  const prettyDate = (iso) => {
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return iso || '';
+    return d.toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric' });
+  };
+
+  /* مقال من ملف يفتح صفحته الخاصة، ومقال من الجدول يفتح
+     صفحة العرض الموحّدة ومعه معرّفه. */
+  const articleHref = (a) =>
+    a.source === 'sheet'
+      ? ART_DIR + 'view.html?a=' + encodeURIComponent(a.slug)
+      : ART_DIR + esc(a.slug) + '.html';
+
+  /* دمج مقالات الجدول مع مقالات الملفات.
+     الملفات لها الأولوية: لو تكرّر المعرّف يبقى ملفُّه هو الظاهر،
+     حتى لا يحجب صفٌّ في الجدول مقالًا منشورًا فعلًا.
+     الترتيب بالتاريخ، الأحدث أولًا. */
+  const mergePosts = (extra) => {
+    const seen = {};
+    const all = filePosts.slice();
+    all.forEach((a) => { seen[a.slug] = true; });
+    (extra || []).forEach((a) => {
+      if (a && a.slug && !seen[a.slug]) { seen[a.slug] = true; all.push(a); }
+    });
+    return all.sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')));
+  };
+
+  const countLabel = (n) => {
+    if (n === 1) return 'مقال واحد';
+    if (n === 2) return 'مقالان';
+    if (n <= 10) return n + ' مقالات';
+    return n + ' مقالًا';
+  };
+
+  /* --- بطاقات السلاسل في الصفحة الرئيسية --- */
+  const knowledgeGrid = document.getElementById('knowledgeGrid');
+  const drawSeriesCards = () => {
+    if (!knowledgeGrid) return;
+    knowledgeGrid.innerHTML = (DATA.seriesList || [])
+      .map((s) => {
+        const n = posts.filter((a) => a.series === s.name).length;
+        // سلسلة بلا مقالات تبقى معروضة لكن بلا رابط يوهم بوجود محتوى
+        const link = n
+          ? '<a href="' + ART_PAGE + '?series=' + encodeURIComponent(s.name) + '">' +
+              countLabel(n) + ' ←</a>'
+          : '<a class="is-soon" href="' + ART_PAGE + '">قريبًا ←</a>';
+        return (
+          '<article data-reveal>' +
+            '<span>' + esc(s.kicker) + '</span>' +
+            '<h3>' + esc(s.name) + '</h3>' +
+            '<p>' + esc(s.text) + '</p>' +
+            link +
+          '</article>'
+        );
+      })
+      .join('');
+  };
+  drawSeriesCards();
+
+  /* --- قائمة المقالات في صفحة المكتبة --- */
+  const grid = document.getElementById('articlesGrid');
+  if (!grid) {
+    // الصفحة الرئيسية: يكفي أن تُحدَّث بطاقات السلاسل عند وصول الجدول
+    window.ARTICLES_MERGE = (extra) => {
+      posts = mergePosts(extra);
+      drawSeriesCards();
+      if (window.REVEAL_SCAN) window.REVEAL_SCAN();
+    };
+    return;
+  }
+
+  const search = document.getElementById('articleSearch');
+  const seriesSel = document.getElementById('articleSeries');
+  const countEl = document.getElementById('articleCount');
+
+  // تعبئة قائمة السلاسل من السلاسل التي لها مقالات فعلًا
+  const fillSeriesOptions = () => {
+    const keep = seriesSel.value;
+    seriesSel.length = 1; // يبقى «كل السلاسل» وحده
+    const used = [];
+    posts.forEach((a) => {
+      if (a.series && used.indexOf(a.series) === -1) used.push(a.series);
+    });
+    used.forEach((name) => {
+      const o = document.createElement('option');
+      o.value = name;
+      o.textContent = name;
+      seriesSel.appendChild(o);
+    });
+    // يسمح بفتح الصفحة على سلسلة بعينها: ‎?series=...
+    const wanted = keep || new URLSearchParams(location.search).get('series');
+    if (wanted && used.indexOf(wanted) > -1) seriesSel.value = wanted;
+  };
+  fillSeriesOptions();
+
+  const haystack = (a) => [a.title, a.excerpt, a.series].filter(Boolean).join(' ');
+
+  const card = (a) =>
+    '<article class="archive-card" data-reveal>' +
+      '<a href="' + articleHref(a) + '">' +
+        '<span class="archive-series">' + esc(a.series) + '</span>' +
+        '<h3>' + esc(a.title) + '</h3>' +
+        '<p>' + esc(a.excerpt) + '</p>' +
+        '<span class="archive-foot">' +
+          '<time datetime="' + esc(a.date) + '">' + esc(prettyDate(a.date)) + '</time>' +
+          '<i>قراءة المقال ←</i>' +
+        '</span>' +
+      '</a>' +
+    '</article>';
+
+  const draw = () => {
+    const q = (search.value || '').trim();
+    const list = posts.filter((a) => {
+      if (seriesSel.value && a.series !== seriesSel.value) return false;
+      if (q && haystack(a).indexOf(q) === -1) return false;
+      return true;
+    });
+
+    grid.innerHTML = list.length
+      ? list.map(card).join('')
+      : '<p class="archive-empty">لا توجد مقالات مطابقة لهذا البحث.</p>';
+    countEl.textContent = list.length ? 'عدد المقالات: ' + list.length : '';
+  };
+
+  search.addEventListener('input', draw);
+  seriesSel.addEventListener('change', draw);
+  draw();
+
+  /* ينادِيه articles-sheet.js حين تصل مقالات الجدول */
+  window.ARTICLES_MERGE = (extra) => {
+    posts = mergePosts(extra);
+    fillSeriesOptions();
+    drawSeriesCards();
+    draw();
+    if (window.REVEAL_SCAN) window.REVEAL_SCAN();
+  };
+})();
+
 /* ---------- 4) ظهور الأقسام مع التمرير ---------- */
 const revealItems = document.querySelectorAll('[data-reveal]');
 
@@ -55,6 +225,10 @@ document.querySelectorAll('[data-stagger]').forEach((group) => {
 
 if (reduceMotion || !('IntersectionObserver' in window)) {
   revealItems.forEach((el) => el.classList.add('is-visible'));
+  /* البطاقات التي تُحقن لاحقًا تظهر فورًا بلا حركة */
+  window.REVEAL_SCAN = () => {
+    document.querySelectorAll('[data-reveal]').forEach((el) => el.classList.add('is-visible'));
+  };
 } else {
   const revealObserver = new IntersectionObserver(
     (entries) => {
@@ -68,6 +242,19 @@ if (reduceMotion || !('IntersectionObserver' in window)) {
     { rootMargin: '0px 0px -12% 0px', threshold: 0.12 }
   );
   revealItems.forEach((el) => revealObserver.observe(el));
+
+  /* البطاقات التي تصل من جدول Google تُحقن بعد هذه السطور،
+     فلا يراها المراقب أعلاه. هذه الدالة تضمّها إليه،
+     وإلا بقيت شفافة إلى الأبد. */
+  const watched = new WeakSet();
+  revealItems.forEach((el) => watched.add(el));
+  window.REVEAL_SCAN = () => {
+    document.querySelectorAll('[data-reveal]').forEach((el) => {
+      if (watched.has(el) || el.classList.contains('is-visible')) return;
+      watched.add(el);
+      revealObserver.observe(el);
+    });
+  };
 }
 
 /* ---------- 5) الهيدر + شريط التقدّم ---------- */
@@ -88,6 +275,14 @@ toTop.textContent = '↑';
 document.body.appendChild(toTop);
 toTop.addEventListener('click', () => {
   window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
+});
+
+/* ---------- 7b) رابط «العودة للأعلى» في الفوتر ---------- */
+document.querySelectorAll('.back-top').forEach((el) => {
+  el.addEventListener('click', (e) => {
+    e.preventDefault();
+    window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
+  });
 });
 
 /* ---------- 6) الرابط النشط ---------- */

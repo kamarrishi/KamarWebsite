@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>تقرير | وَنَس</title>
+<link rel="icon" href="../../images/favicon-64.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/portal.css">
+<style>
+  .r-grid { display:grid; grid-template-columns:1fr 320px; gap:20px; align-items:start }
+  @media (max-width:980px){ .r-grid { grid-template-columns:1fr } }
+  .sec { margin-bottom:22px }
+  .sec h3 { font-size:15px; margin:0 0 7px; color:var(--brown) }
+  .sec .body { white-space:pre-wrap; line-height:2; color:var(--brown-2) }
+  .steps { list-style:none; margin:0; padding:0; font-size:13px }
+  .steps li { display:flex; gap:9px; padding:7px 0; align-items:flex-start }
+  .steps .n { width:21px; height:21px; border-radius:50%; flex:none; display:grid;
+              place-items:center; font-size:11px; background:var(--bg-3); color:var(--brown-3) }
+  .steps li.done .n { background:var(--brown); color:#fff }
+  .steps li.at .n   { background:var(--accent); color:#fff; box-shadow:0 0 0 3px var(--bg-3) }
+  .steps li.at      { font-weight:600; color:var(--brown) }
+  .tl { list-style:none; margin:0; padding:0 }
+  .tl li { border-inline-start:2px solid var(--line); padding:0 15px 16px; position:relative }
+  .tl li::before { content:''; position:absolute; inset-inline-start:-6px; top:4px;
+                   width:10px; height:10px; border-radius:50%; background:var(--accent) }
+  .tl li:last-child { border-inline-start-color:transparent; padding-bottom:0 }
+  .tl .when { font-size:12px; color:var(--brown-3) }
+  .tl .note { margin-top:5px; white-space:pre-wrap; line-height:1.9 }
+  .cmt { border-bottom:1px solid var(--line); padding:11px 0 }
+  .cmt:last-child { border-bottom:0 }
+  .cmt .who { font-weight:600; font-size:13.5px }
+  .att { display:flex; align-items:center; gap:9px; padding:8px 0; border-bottom:1px solid var(--line) }
+  .att:last-child { border-bottom:0 }
+  .att svg { width:17px; height:17px; flex:none; opacity:.7 }
+  .acts { display:flex; flex-wrap:wrap; gap:8px }
+</style>
+</head>
+<body>
+
+<script type="module">
+import { sb } from '../../assets/supabase.js';
+import { CONFIG } from '../../assets/config.js';
+import { requireSession } from '../../assets/auth.js';
+import {
+  renderShell, $, esc, fmtDate, fmtDateTime, fmtSize, timeAgo, loadingBlock,
+  emptyBlock, errorBlock, toast, statusBadge, REPORT_STATUS, ICONS, can, profile,
+} from '../../assets/ui.js';
+
+await requireSession();
+const content = await renderShell('reports', 'التقارير');
+
+const me = profile();
+const id = new URLSearchParams(location.search).get('id');
+
+/* الانتقالات كما تعرّفها transition_report بالضبط. الواجهة تعرض ما تسمح
+   به القاعدة، لا العكس: كل زر هنا يقابل فرعًا في دالة الانتقال، وإن
+   تسلّل زرّ خاطئ فالقاعدة ترفضه وتظهر رسالتها كما هي. */
+const MOVES = {
+  draft: [
+    { to: 'submitted', label: 'إرسال للمراجعة', cls: 'btn-primary', need: 'author',
+      ask: 'بعد الإرسال لن تستطيعي التعديل حتى تُعيده المراجعة إليك.' },
+  ],
+  submitted: [
+    { to: 'in_review',      label: 'بدء المراجعة', cls: 'btn-primary', perm: 'reports.review' },
+    { to: 'approved',       label: 'اعتماد',       cls: 'btn-primary', perm: 'reports.approve' },
+    { to: 'needs_revision', label: 'إعادة للتعديل',cls: 'btn-ghost',   perm: 'reports.review', note: true },
+    { to: 'draft',          label: 'سحب التقرير',  cls: 'btn-ghost',   need: 'author' },
+  ],
+  in_review: [
+    { to: 'approved',       label: 'اعتماد',        cls: 'btn-primary', perm: 'reports.approve' },
+    { to: 'needs_revision', label: 'إعادة للتعديل', cls: 'btn-ghost',   perm: 'reports.review', note: true },
+  ],
+  needs_revision: [
+    { to: 'submitted', label: 'إعادة الإرسال', cls: 'btn-primary', need: 'author' },
+  ],
+  approved: [
+    { to: 'archived', label: 'أرشفة', cls: 'btn-ghost', perm: 'reports.archive' },
+  ],
+  archived: [],
+};
+
+const ORDER = ['draft', 'submitted', 'in_review', 'needs_revision', 'approved', 'archived'];
+
+/* التقرير المفتوح */
+let R = null;
+
+/* ------------------------------------------------------------------
+   التحميل
+   ------------------------------------------------------------------ */
+
+async function load() {
+  // render() يستبدل محتوى content كاملًا، فـ #wrap لا يبقى بعد أول رسم.
+  // لذلك نعيد بناءه هنا بدل البحث عنه: وإلا رمى النداء الثاني خطأً
+  // صامتًا، فنجح الانتقال في القاعدة وبقيت الصفحة تعرض الحالة القديمة.
+  content.innerHTML = `<div id="wrap">${loadingBlock()}</div>`;
+
+  const { data, error } = await sb
+    .from('reports')
+    .select(`
+      *,
+      department:departments(id,name_ar),
+      report_type:report_types(name_ar),
+      author:profiles!reports_author_id_fkey(id,full_name),
+      reviewer:profiles!reports_reviewer_id_fkey(full_name),
+      approver:profiles!reports_approver_id_fkey(full_name)
+    `)
+    .eq('id', id)
+    .maybeSingle();
+
+  if (error) { $('#wrap').innerHTML = errorBlock('تعذّر فتح التقرير', error.message); return; }
+  if (!data) {
+    // لا نفرّق بين «غير موجود» و«خارج صلاحيتك»: التفريق نفسه يكشف
+    // وجود تقرير في إدارة أخرى لمن لا تملك الاطّلاع عليه.
+    $('#wrap').innerHTML = emptyBlock('التقرير غير متاح',
+      'إمّا أنه غير موجود، أو أنه خارج نطاق صلاحيتك.');
+    return;
+  }
+  R = data;
+  render();
+  loadSide();
+}
+
+function render() {
+  const mine = R.author?.id === me.id;
+  const editable = mine && ['draft', 'needs_revision'].includes(R.status);
+
+  const moves = (MOVES[R.status] ?? []).filter((m) =>
+    (m.need === 'author' ? mine : true) && (m.perm ? can(m.perm) : true)
+    // لا تعتمد تقريرك بنفسك: القاعدة ترفضه، فلا نعرض الزر أصلًا
+    && !(m.to === 'approved' && mine && !can('reports.manage_all')));
+
+  const stage = ORDER.indexOf(R.status);
+
+  content.innerHTML = `
+    <div class="page-head">
+      <p class="small muted" style="margin:0 0 6px">
+        <a href="index.html">التقارير</a> ← ${esc(R.department?.name_ar ?? '')}
+      </p>
+      <h2 style="margin:0 0 8px">${esc(R.title)}</h2>
+      <p class="small muted" style="margin:0">
+        ${statusBadge(REPORT_STATUS, R.status)}
+        · ${esc(R.report_type?.name_ar ?? 'بلا نوع')}
+        · بقلم ${esc(R.author?.full_name ?? '—')}${mine ? ' (أنا)' : ''}
+        ${R.period_start || R.period_end
+          ? ` · الفترة ${fmtDate(R.period_start)} ← ${fmtDate(R.period_end)}` : ''}
+      </p>
+    </div>
+
+    <div class="r-grid">
+      <div>
+        <div class="card">
+          <div class="acts" id="acts"></div>
+          <div id="actErr"></div>
+        </div>
+
+        <div class="card" style="margin-top:16px" id="bodyCard"></div>
+
+        <div class="card" style="margin-top:16px">
+          <h3 style="margin:0 0 10px; font-size:15px">المرفقات</h3>
+          <div id="atts">${loadingBlock()}</div>
+        </div>
+
+        <div class="card" style="margin-top:16px">
+          <h3 style="margin:0 0 10px; font-size:15px">الملاحظات</h3>
+          <div id="cmts">${loadingBlock()}</div>
+          <div class="field" style="margin-top:12px">
+            <label for="c_body">إضافة ملاحظة</label>
+            <textarea class="input" id="c_body" rows="2"
+              placeholder="ملاحظة إدارية — بلا أسماء مشاركات أو تفاصيل خاصة"></textarea>
+          </div>
+          <button class="btn btn-ghost btn-sm" id="cAdd">إضافة</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="card">
+          <h3 style="margin:0 0 10px; font-size:15px">مرحلة الدورة</h3>
+          <ol class="steps">
+            ${ORDER.map((s, i) => `
+              <li class="${s === R.status ? 'at' : (i < stage && s !== 'needs_revision' ? 'done' : '')}">
+                <span class="n">${['١','٢','٣','٤','٥','٦'][i]}</span>
+                <span>${esc(REPORT_STATUS[s].label)}</span>
+              </li>`).join('')}
+          </ol>
+        </div>
+
+        <div class="card" style="margin-top:16px">
+          <h3 style="margin:0 0 10px; font-size:15px">التواريخ والمسؤوليات</h3>
+          <table class="table" style="font-size:13px">
+            <tbody>
+              <tr><td class="muted">أُنشئ</td><td>${fmtDateTime(R.created_at)}</td></tr>
+              <tr><td class="muted">أُرسل</td><td>${R.submitted_at ? fmtDateTime(R.submitted_at) : '—'}</td></tr>
+              <tr><td class="muted">المراجِعة</td><td>${esc(R.reviewer?.full_name ?? '—')}</td></tr>
+              <tr><td class="muted">تاريخ المراجعة</td><td>${R.reviewed_at ? fmtDateTime(R.reviewed_at) : '—'}</td></tr>
+              <tr><td class="muted">المعتمِدة</td><td>${esc(R.approver?.full_name ?? '—')}</td></tr>
+              <tr><td class="muted">تاريخ الاعتماد</td><td>${R.approved_at ? fmtDateTime(R.approved_at) : '—'}</td></tr>
+              ${R.archived_at ? `<tr><td class="muted">الأرشفة</td><td>${fmtDateTime(R.archived_at)}</td></tr>` : ''}
+            </tbody>
+          </table>
+          <p class="small muted" style="margin:10px 0 0">
+            هذه الحقول لا تُكتب من الواجهة. تضعها القاعدة عند كل انتقال،
+            ويمنع مُشغّل في الجدول أي تعديل مباشر عليها — حتى من صلاحية
+            الإدارة الكاملة.
+          </p>
+        </div>
+
+        <div class="card" style="margin-top:16px">
+          <h3 style="margin:0 0 10px; font-size:15px">سجل الحالات</h3>
+          <div id="hist">${loadingBlock()}</div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  renderBody(editable);
+  renderActions(moves);
+  $('#cAdd').onclick = addComment;
+}
+
+/* ------------------------------------------------------------------
+   متن التقرير — للعرض أو للتحرير
+   ------------------------------------------------------------------ */
+
+const FIELDS = [
+  ['summary',        'الملخّص التنفيذي'],
+  ['details',        'التفاصيل'],
+  ['achievements',   'الإنجازات'],
+  ['challenges',     'التحديات'],
+  ['recommendations','التوصيات'],
+];
+
+function renderBody(editable) {
+  const card = $('#bodyCard');
+
+  if (!editable) {
+    const any = FIELDS.some(([k]) => R[k]);
+    card.innerHTML = any
+      ? FIELDS.filter(([k]) => R[k]).map(([k, lbl]) => `
+          <div class="sec">
+            <h3>${esc(lbl)}</h3>
+            <div class="body">${esc(R[k])}</div>
+          </div>`).join('')
+      : `<p class="muted" style="margin:0">لا محتوى بعد.</p>`;
+
+    if (R.author?.id === me.id && !['draft', 'needs_revision'].includes(R.status)) {
+      card.insertAdjacentHTML('beforeend', `
+        <p class="small muted" style="margin:14px 0 0">
+          التقرير خارج مرحلة التحرير الآن، فلا يمكن تعديل محتواه.
+        </p>`);
+    }
+    return;
+  }
+
+  card.innerHTML = `
+    <div id="bErr"></div>
+    ${FIELDS.map(([k, lbl]) => `
+      <div class="field">
+        <label for="b_${k}">${esc(lbl)}</label>
+        <textarea class="input" id="b_${k}" rows="${k === 'summary' ? 3 : 4}">${esc(R[k] ?? '')}</textarea>
+      </div>`).join('')}
+    <div class="acts">
+      <button class="btn btn-primary btn-sm" id="bSave">حفظ المحتوى</button>
+      <span class="small muted" id="bHint"></span>
+    </div>
+  `;
+
+  $('#bSave').onclick = async () => {
+    const patch = {};
+    for (const [k] of FIELDS) patch[k] = $(`#b_${k}`).value.trim() || null;
+    const { error } = await sb.from('reports').update(patch).eq('id', R.id);
+    if (error) {
+      $('#bErr').innerHTML = `<div class="alert err">${esc(error.message)}</div>`;
+      return;
+    }
+    Object.assign(R, patch);
+    $('#bHint').textContent = 'حُفظ.';
+    setTimeout(() => { const h = $('#bHint'); if (h) h.textContent = ''; }, 2500);
+  };
+}
+
+/* ------------------------------------------------------------------
+   الانتقالات
+   ------------------------------------------------------------------ */
+
+function renderActions(moves) {
+  const box = $('#acts');
+  if (!moves.length) {
+    box.innerHTML = `<p class="small muted" style="margin:0">
+      لا إجراء متاح لكِ على التقرير في حالته الحالية.</p>`;
+    return;
+  }
+  box.innerHTML = moves.map((m, i) =>
+    `<button class="btn ${m.cls} btn-sm" data-i="${i}">${esc(m.label)}</button>`).join('');
+
+  box.querySelectorAll('button').forEach((b) => {
+    b.onclick = () => doMove(moves[Number(b.dataset.i)]);
+  });
+}
+
+function doMove(m) {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'modal';
+  dlg.innerHTML = `
+    <div class="m-head"><h3>${esc(m.label)}</h3>
+      <button class="icon-btn" id="tClose" aria-label="إغلاق">${ICONS.x}</button></div>
+    <div class="m-body">
+      <div id="tErr"></div>
+      ${m.ask ? `<p class="small muted" style="margin-top:0">${esc(m.ask)}</p>` : ''}
+      <div class="field">
+        <label for="t_note">${m.note ? 'سبب الإعادة *' : 'ملاحظة (اختيارية)'}</label>
+        <textarea class="input" id="t_note" rows="3"
+          placeholder="${m.note ? 'ما الذي يحتاج تعديلًا؟' : 'تُحفظ مع سجل الحالة'}"></textarea>
+      </div>
+      <p class="small muted" style="margin:0">
+        تُسجَّل هذه الخطوة باسمكِ ووقتها في سجل الحالات وسجل العمليات.
+      </p>
+    </div>
+    <div class="m-foot">
+      <button class="btn ${m.cls === 'btn-ghost' ? 'btn-primary' : m.cls} btn-sm" id="tGo">${esc(m.label)}</button>
+      <button class="btn btn-ghost btn-sm" id="tCancel">إلغاء</button>
+    </div>`;
+  document.body.append(dlg);
+  dlg.showModal();
+
+  const close = () => { dlg.close(); dlg.remove(); };
+  dlg.querySelector('#tClose').onclick = close;
+  dlg.querySelector('#tCancel').onclick = close;
+
+  dlg.querySelector('#tGo').onclick = async () => {
+    const note = dlg.querySelector('#t_note').value.trim();
+    if (m.note && !note) {
+      dlg.querySelector('#tErr').innerHTML = `<div class="alert err">سبب الإعادة مطلوب.</div>`;
+      return;
+    }
+    const { error } = await sb.rpc('transition_report', {
+      p_report: R.id, p_to: m.to, p_note: note || null,
+    });
+    if (error) {
+      dlg.querySelector('#tErr').innerHTML = `<div class="alert err">${esc(error.message)}</div>`;
+      return;
+    }
+    close();
+    toast(`${m.label} — تم.`, 'ok');
+    await load();
+  };
+}
+
+/* ------------------------------------------------------------------
+   المرفقات والملاحظات والسجل
+   ------------------------------------------------------------------ */
+
+async function loadSide() {
+  const [a, c, h] = await Promise.all([
+    sb.from('report_attachments')
+      .select('file_id, file:files(id,name,mime_type,size_bytes,current_version,folder_id)')
+      .eq('report_id', R.id),
+    sb.from('report_comments')
+      .select('id,body,created_at, author:profiles(full_name)')
+      .eq('report_id', R.id).order('created_at'),
+    sb.from('report_status_history')
+      .select('id,from_status,to_status,note,created_at, actor:profiles(full_name)')
+      .eq('report_id', R.id).order('created_at', { ascending: false }),
+  ]);
+
+  renderAtts(a);
+  renderCmts(c);
+  renderHist(h);
+}
+
+function renderAtts(a) {
+  const box = $('#atts');
+  if (a.error) { box.innerHTML = errorBlock('تعذّر تحميل المرفقات', a.error.message); return; }
+
+  const rows = (a.data ?? []);
+  const mine = R.author?.id === me.id;
+  const editable = (mine || can('reports.manage_all')) && ['draft', 'needs_revision'].includes(R.status);
+
+  // صف بلا ملف = مرفق يشير إلى ملف خارج صلاحيتك، تُخفيه سياسة files.
+  // نذكره صراحةً بدل حذفه من العدّ: إخفاء العدد يربك الكاتبة.
+  const hidden = rows.filter((r) => !r.file).length;
+  const shown = rows.filter((r) => r.file);
+
+  box.innerHTML = `
+    ${shown.length ? shown.map((r) => `
+      <div class="att">
+        ${ICONS.file}
+        <div style="flex:1">
+          <div>${esc(r.file.name)}</div>
+          <div class="small muted">
+            ${fmtSize(r.file.size_bytes)} · إصدار ${r.file.current_version}
+          </div>
+        </div>
+        <button class="btn btn-ghost btn-sm" data-dl="${r.file.id}">تحميل</button>
+        ${editable ? `<button class="icon-btn" data-rm="${r.file.id}"
+            aria-label="إزالة المرفق">${ICONS.trash}</button>` : ''}
+      </div>`).join('') : `<p class="muted small" style="margin:0">لا مرفقات.</p>`}
+    ${hidden ? `<p class="small muted" style="margin:10px 0 0">
+        و${hidden} مرفق خارج نطاق صلاحيتك لا يظهر لكِ.</p>` : ''}
+    ${editable ? `<button class="btn btn-ghost btn-sm" id="aAdd"
+        style="margin-top:12px">${ICONS.plus} إرفاق ملف من المكتبة</button>` : ''}
+  `;
+
+  box.querySelectorAll('[data-dl]').forEach((b) => { b.onclick = () => download(b.dataset.dl); });
+  box.querySelectorAll('[data-rm]').forEach((b) => { b.onclick = () => removeAtt(b.dataset.rm); });
+  if (editable) $('#aAdd').onclick = attachDialog;
+}
+
+async function download(fileId) {
+  const { data: v, error } = await sb.from('file_versions')
+    .select('storage_path, version_no, file:files(name)')
+    .eq('file_id', fileId).order('version_no', { ascending: false }).limit(1).maybeSingle();
+  if (error || !v) { toast('تعذّر تحديد الملف.', 'error'); return; }
+
+  const { data: s, error: e2 } = await sb.storage.from('wanas-files')
+    .createSignedUrl(v.storage_path, CONFIG.SIGNED_URL_TTL, { download: v.file?.name ?? 'ملف' });
+  if (e2) { toast(e2.message, 'error'); return; }
+
+  await sb.rpc('log_action', {
+    p_action: 'file.download', p_entity_type: 'file', p_entity_id: fileId,
+    p_summary: v.file?.name ?? null,
+    p_details: { from: 'report', report_id: R.id, version: v.version_no },
+  });
+  window.open(s.signedUrl, '_blank', 'noopener');
+}
+
+async function removeAtt(fileId) {
+  const { error } = await sb.from('report_attachments')
+    .delete().eq('report_id', R.id).eq('file_id', fileId);
+  if (error) { toast(error.message, 'error'); return; }
+  toast('أُزيل المرفق.', 'ok');
+  loadSide();
+}
+
+async function attachDialog() {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'modal';
+  dlg.innerHTML = `
+    <div class="m-head"><h3>إرفاق ملف</h3>
+      <button class="icon-btn" id="xClose" aria-label="إغلاق">${ICONS.x}</button></div>
+    <div class="m-body">
+      <div id="xErr"></div>
+      <p class="small muted" style="margin-top:0">
+        لا تظهر هنا إلا ملفات المجلدات المصرَّح لكِ بها. القاعدة ترفض إرفاق
+        ملف خارج نطاقك حتى لو عُرف معرّفه.
+      </p>
+      <div id="xList">${loadingBlock()}</div>
+    </div>
+    <div class="m-foot">
+      <button class="btn btn-ghost btn-sm" id="xCancel">إغلاق</button>
+    </div>`;
+  document.body.append(dlg);
+  dlg.showModal();
+  const close = () => { dlg.close(); dlg.remove(); };
+  dlg.querySelector('#xClose').onclick = close;
+  dlg.querySelector('#xCancel').onclick = close;
+
+  const { data, error } = await sb.from('files')
+    .select('id,name,size_bytes,current_version')
+    .eq('is_archived', false).order('name').limit(200);
+
+  const list = dlg.querySelector('#xList');
+  if (error) { list.innerHTML = errorBlock('تعذّر تحميل الملفات', error.message); return; }
+  if (!data?.length) { list.innerHTML = `<p class="muted small">لا ملفات متاحة لكِ.</p>`; return; }
+
+  list.innerHTML = data.map((f) => `
+    <div class="att">
+      ${ICONS.file}
+      <div style="flex:1">
+        <div>${esc(f.name)}</div>
+        <div class="small muted">${fmtSize(f.size_bytes)} · إصدار ${f.current_version}</div>
+      </div>
+      <button class="btn btn-ghost btn-sm" data-at="${f.id}">إرفاق</button>
+    </div>`).join('');
+
+  list.querySelectorAll('[data-at]').forEach((b) => {
+    b.onclick = async () => {
+      const { error: e } = await sb.from('report_attachments')
+        .insert({ report_id: R.id, file_id: b.dataset.at });
+      if (e) {
+        dlg.querySelector('#xErr').innerHTML = `<div class="alert err">${esc(e.message)}</div>`;
+        return;
+      }
+      close();
+      toast('أُرفق الملف.', 'ok');
+      loadSide();
+    };
+  });
+}
+
+function renderCmts(c) {
+  const box = $('#cmts');
+  if (c.error) { box.innerHTML = errorBlock('تعذّر تحميل الملاحظات', c.error.message); return; }
+  const rows = c.data ?? [];
+  box.innerHTML = rows.length
+    ? rows.map((x) => `
+        <div class="cmt">
+          <div class="who">${esc(x.author?.full_name ?? '—')}
+            <span class="small muted" style="font-weight:400">· ${timeAgo(x.created_at)}</span></div>
+          <div class="body" style="white-space:pre-wrap; line-height:1.9">${esc(x.body)}</div>
+        </div>`).join('')
+    : `<p class="muted small" style="margin:0">لا ملاحظات.</p>`;
+}
+
+async function addComment() {
+  const ta = $('#c_body');
+  const body = ta.value.trim();
+  if (!body) return;
+  const { error } = await sb.from('report_comments')
+    .insert({ report_id: R.id, author_id: me.id, body });
+  if (error) { toast(error.message, 'error'); return; }
+  ta.value = '';
+  loadSide();
+}
+
+function renderHist(h) {
+  const box = $('#hist');
+  if (h.error) { box.innerHTML = errorBlock('تعذّر تحميل السجل', h.error.message); return; }
+  const rows = h.data ?? [];
+  box.innerHTML = rows.length
+    ? `<ul class="tl">${rows.map((x) => `
+        <li>
+          <div>
+            ${x.from_status ? `${esc(REPORT_STATUS[x.from_status]?.label ?? x.from_status)} ← ` : ''}
+            <b>${esc(REPORT_STATUS[x.to_status]?.label ?? x.to_status)}</b>
+          </div>
+          <div class="when">${esc(x.actor?.full_name ?? '—')} · ${fmtDateTime(x.created_at)}</div>
+          ${x.note ? `<div class="note small">${esc(x.note)}</div>` : ''}
+        </li>`).join('')}</ul>`
+    : `<p class="muted small" style="margin:0">لم تبدأ الدورة بعد.</p>`;
+}
+
+/* ------------------------------------------------------------------
+   الإقلاع — في آخر الوحدة قصدًا
+   ------------------------------------------------------------------
+   الدوال تُرفَع، أمّا const و let فلا: استدعاء load() قبل تعريف R و FIELDS
+   يرمي «Cannot access before initialization». فنقطة الإقلاع هنا، بعد أن
+   يكتمل كل شيء، لا في الأعلى. */
+
+if (!id) {
+  content.innerHTML = errorBlock('لا تقرير محدَّد', 'افتحي التقرير من قائمة التقارير.');
+} else {
+  await load();
+}
+</script>
+
+</body>
+</html>

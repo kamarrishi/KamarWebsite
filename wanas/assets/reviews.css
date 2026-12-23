@@ -1,0 +1,145 @@
+/* ============================================================
+   قسم الآراء — مبادرة وَنَس
+   يُضاف فوق wanas.css ولا يعدّل فيه شيئًا.
+   كل الألوان من متغيّرات هوية وَنَس البنية، لا من الهوية الشخصية.
+   ============================================================ */
+
+.reviews-toolbar{
+  display:flex;align-items:center;justify-content:space-between;
+  gap:18px;flex-wrap:wrap;margin:-20px 0 28px;
+}
+.reviews-count{font-size:12px;color:var(--brown-3);margin:0;letter-spacing:.3px}
+.reviews-toolbar .btn{margin-top:0}
+
+.reviews-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+
+/* نفس لغة بطاقات الموقع: سطح فاتح وخط نحاسي أعلى البطاقة */
+.review-card{
+  background:var(--surface);
+  border-top:2px solid var(--accent);
+  padding:26px 24px 18px;
+  display:flex;flex-direction:column;gap:10px;
+  opacity:0;transform:translateY(16px);
+  transition:opacity .65s var(--ease-soft),transform .65s var(--ease-soft),
+             box-shadow .45s var(--ease);
+}
+.review-card.is-in{opacity:1;transform:none}
+.review-card:hover{box-shadow:0 20px 44px rgba(74,55,40,.12)}
+
+.review-mark{
+  font:46px/.6 'Cairo',sans-serif;
+  color:var(--accent);
+  height:24px;display:block;
+}
+
+.review-text{
+  margin:0;font-size:13.5px;line-height:2.05;color:var(--brown-2);
+  white-space:pre-line;overflow-wrap:anywhere;
+}
+
+.review-foot{
+  display:flex;align-items:baseline;justify-content:space-between;
+  gap:12px;margin-top:auto;padding-top:14px;
+  border-top:1px solid var(--line);
+}
+.review-name{font-size:12.5px;font-weight:700;color:var(--brown)}
+.review-date{
+  font-size:10.5px;letter-spacing:.6px;
+  color:var(--brown-3);white-space:nowrap;
+}
+
+.reviews-status{font-size:12.5px;color:var(--brown-3);margin:18px 0 0}
+.reviews-status[hidden]{display:none}
+
+.reviews-empty{
+  grid-column:1/-1;
+  padding:34px 26px;
+  border:1px dashed var(--line);
+  background:var(--surface);
+  font-size:13.5px;color:var(--brown-3);
+  text-align:center;margin:0;
+}
+
+/* ---------- نافذة كتابة الرأي ---------- */
+.review-dialog{
+  border:0;padding:0;background:transparent;
+  width:min(520px,92vw);max-width:min(520px,92vw);
+  color:var(--brown);
+}
+.review-dialog::backdrop{background:rgba(44,32,23,.58)}
+
+.review-dialog-card{
+  background:var(--bg);
+  border-top:3px solid var(--accent);
+  padding:30px 28px 26px;
+  box-shadow:0 30px 70px rgba(44,32,23,.38);
+  max-height:88vh;overflow-y:auto;
+}
+.review-dialog-card h3{font-size:20px;margin:0 0 6px}
+.review-dialog-sub{font-size:12.5px;color:var(--brown-3);margin:0 0 20px;line-height:1.9}
+
+.review-field{display:block;margin-bottom:16px}
+.review-field label{
+  display:block;font-size:12.5px;font-weight:700;
+  color:var(--brown-2);margin-bottom:7px;
+}
+.review-field label span{font-weight:400;color:var(--brown-3)}
+.review-field input,
+.review-field textarea{
+  width:100%;box-sizing:border-box;
+  background:var(--surface);
+  border:1px solid var(--line);
+  padding:11px 13px;
+  font-family:inherit;font-size:13.5px;
+  color:var(--brown);line-height:1.9;
+  border-radius:0;
+}
+.review-field textarea{resize:vertical;min-height:120px}
+.review-field input:focus,
+.review-field textarea:focus{
+  outline:2px solid rgba(168,132,106,.4);
+  outline-offset:1px;
+  border-color:var(--accent);
+}
+.review-hint{
+  display:block;text-align:left;
+  font-size:10.5px;color:var(--brown-3);margin-top:5px;
+}
+
+.review-form-actions{display:flex;align-items:center;gap:12px;margin-top:4px}
+.review-form-actions .btn{margin-top:0}
+.review-form-actions .btn[disabled]{opacity:.55;cursor:default}
+
+/* زر الإلغاء: هادئ، بلا تعبئة */
+.btn-quiet{
+  background:transparent;color:var(--brown-3);
+  border:1px solid var(--line);
+}
+.btn-quiet::before{display:none}
+.btn-quiet:hover{color:var(--brown-2)}
+
+.review-error{font-size:12px;color:#9a3b22;margin:0 0 12px;line-height:1.8}
+.review-error:empty{display:none}
+
+.review-note{font-size:11px;color:var(--brown-3);margin:16px 0 0;line-height:1.95}
+
+/* فخ المرسِلات الآلية: مخفي عن الزائرة وعن قارئ الشاشة */
+.review-hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+
+.review-done{text-align:center;padding:8px 0 4px}
+.review-done-mark{font-size:38px;color:var(--accent);line-height:1}
+.review-done p{font-size:13.5px;color:var(--brown-2);margin:14px 0 22px}
+.review-done .btn{margin-top:0}
+
+@media(max-width:900px){
+  .reviews-grid{grid-template-columns:repeat(2,1fr)}
+}
+@media(max-width:650px){
+  .reviews-grid{grid-template-columns:1fr}
+  .reviews-toolbar{margin-top:-6px}
+  .review-dialog-card{padding:24px 20px 22px}
+  .review-text{font-size:13px}
+}
+@media(prefers-reduced-motion:reduce){
+  .review-card{opacity:1;transform:none;transition:none}
+}

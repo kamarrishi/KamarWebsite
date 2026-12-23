@@ -1,0 +1,342 @@
+﻿<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>التعاميم والإعلانات | وَنَس</title>
+<link rel="icon" href="../../images/favicon-64.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/portal.css">
+<style>
+  .ann { background:var(--surface); border:1px solid var(--line); border-radius:13px;
+         padding:18px; margin-bottom:14px }
+  .ann.unread { border-inline-start:4px solid var(--accent) }
+  .ann.draft { opacity:.72; border-style:dashed }
+  .ann > header { display:flex; gap:10px; align-items:baseline; flex-wrap:wrap;
+                  margin-bottom:9px }
+  .ann h3 { margin:0; font-size:16px; color:var(--brown) }
+  .ann .body { color:var(--brown-2); line-height:1.95; white-space:pre-wrap;
+               font-size:14.5px }
+  .ann > footer { margin-top:14px; padding-top:12px; border-top:1px solid var(--line);
+                  display:flex; gap:9px; align-items:center; flex-wrap:wrap }
+  .ackbox { background:var(--bg-2); border:1px solid var(--line); border-radius:10px;
+            padding:12px 14px; margin-top:13px; display:flex; gap:11px;
+            align-items:center; flex-wrap:wrap }
+  .ackbox.done { background:#edf3ea; border-color:#c3d6bb }
+  .readers { display:grid; gap:7px }
+  .readers div { display:flex; justify-content:space-between; gap:12px;
+                 padding:7px 0; border-bottom:1px solid var(--line); font-size:13.5px }
+</style>
+</head>
+<body>
+
+<script type="module">
+import { sb } from '../../assets/supabase.js';
+import { requireSession } from '../../assets/auth.js';
+import {
+  renderShell, $, esc, fmtNum, fmtDateTime, timeAgo, loadingBlock, emptyBlock,
+  errorBlock, toast, confirmDialog, ICONS, can, profile,
+} from '../../assets/ui.js';
+
+await requireSession();
+const content = await renderShell('announcements', 'التعاميم والإعلانات');
+
+const mayPublish = can('announcements.publish');
+
+const KINDS = {
+  circular:     'تعميم',
+  announcement: 'إعلان',
+  decision:     'قرار',
+  instructions: 'تعليمات',
+  meeting:      'اجتماع',
+  update:       'تحديث',
+};
+
+let rows = [];
+let teamCount = 0;
+
+content.innerHTML = `
+  <div class="page-head">
+    <h2>التعاميم والإعلانات</h2>
+    <p>
+      ما يُعمَّم على الفريق. ما لم تقرئيه بعدُ مُعلَّمٌ بخطٍّ جانبي، وما
+      يطلب تأكيد الاطّلاع يبقى ظاهرًا حتى تُقرّي به.
+    </p>
+  </div>
+  <div style="display:flex; gap:10px; margin-bottom:18px; flex-wrap:wrap">
+    ${mayPublish ? `<button class="btn btn-primary" id="bNew">${ICONS.plus} تعميم جديد</button>` : ''}
+    <button class="btn btn-ghost" id="bRefresh">${ICONS.history} تحديث</button>
+  </div>
+  <div id="wrap">${loadingBlock()}</div>
+`;
+
+$('#bRefresh').addEventListener('click', () => load());
+if (mayPublish) $('#bNew').addEventListener('click', () => editAnn(null));
+
+/* ------------------------------------------------------------------ */
+
+async function load() {
+  const wrap = $('#wrap');
+  wrap.innerHTML = loadingBlock();
+  const { data, error } = await sb.rpc('list_announcements', { p_unread_only: false });
+  if (error) { wrap.innerHTML = errorBlock('تعذّر تحميل التعاميم', error.message); return; }
+  rows = data ?? [];
+  render();
+}
+
+function render() {
+  const wrap = $('#wrap');
+  if (!rows.length) {
+    wrap.innerHTML = emptyBlock('لا تعاميم بعد',
+      mayPublish ? 'ابدئي بنشر تعميم.' : 'سيظهر هنا ما يُعمَّم على الفريق.');
+    return;
+  }
+
+  const pending = rows.filter((a) => a.is_published && a.requires_ack && !a.my_ack).length;
+
+  wrap.innerHTML = `
+    ${pending ? `<div class="alert" style="margin-bottom:16px">
+      لديكِ <strong>${fmtNum(pending)}</strong> ${pending === 1 ? 'تعميم ينتظر' : 'تعاميم تنتظر'}
+      تأكيد اطّلاعك.</div>` : ''}
+    ${rows.map(card).join('')}`;
+
+  wrap.querySelectorAll('[data-ack]').forEach((b) => { b.onclick = () => ack(b.dataset.ack); });
+  wrap.querySelectorAll('[data-seen]').forEach((b) => { b.onclick = () => seen(b.dataset.seen); });
+  wrap.querySelectorAll('[data-who]').forEach((b) => { b.onclick = () => readers(b.dataset.who); });
+  wrap.querySelectorAll('[data-edit]').forEach((b) => { b.onclick = () => editAnn(b.dataset.edit); });
+  wrap.querySelectorAll('[data-pub]').forEach((b) => {
+    b.onclick = () => publish(b.dataset.pub, b.dataset.to === '1');
+  });
+  wrap.querySelectorAll('[data-del]').forEach((b) => { b.onclick = () => removeAnn(b.dataset.del); });
+}
+
+function card(a) {
+  const unread = a.is_published && !a.my_read_at;
+  const cls = ['ann', unread ? 'unread' : '', a.is_published ? '' : 'draft']
+    .filter(Boolean).join(' ');
+
+  return `
+    <article class="${cls}">
+      <header>
+        <span class="badge">${esc(KINDS[a.kind] ?? a.kind)}</span>
+        <h3>${esc(a.title)}</h3>
+        ${!a.is_published ? '<span class="badge">مسوّدة</span>' : ''}
+        ${a.locked ? `<span class="badge" title="أقرّت به عضوات، فنصُّه مقفول">
+          ${ICONS.lock} مقفول</span>` : ''}
+        <span class="small muted" style="margin-inline-start:auto">
+          ${esc(a.author ?? '—')} · ${esc(a.is_published
+            ? timeAgo(a.published_at ?? a.created_at) : 'لم يُنشر')}
+        </span>
+      </header>
+
+      <div class="body">${esc(a.body)}</div>
+
+      ${a.is_published && a.requires_ack ? `
+        <div class="ackbox${a.my_ack ? ' done' : ''}">
+          ${a.my_ack
+            ? `<span>${ICONS.check} أقررتِ بالاطّلاع — ${esc(fmtDateTime(a.my_read_at))}</span>`
+            : `<span>هذا التعميم يطلب تأكيد اطّلاعك.</span>
+               <button class="btn btn-primary btn-sm" data-ack="${a.id}">أُقرّ بالاطّلاع</button>`}
+        </div>` : ''}
+
+      <footer>
+        ${a.is_published && !a.requires_ack && !a.my_read_at
+          ? `<button class="btn btn-ghost btn-sm" data-seen="${a.id}">علّميه مقروءًا</button>` : ''}
+        ${a.is_published && !a.requires_ack && a.my_read_at
+          ? `<span class="small muted">${ICONS.check} قرأتِه ${esc(timeAgo(a.my_read_at))}</span>` : ''}
+
+        ${mayPublish ? `
+          <span class="small muted">
+            ${fmtNum(a.read_count)} اطّلعت${a.requires_ack
+              ? ` · ${fmtNum(a.ack_count)} أقرّت` : ''} من ${fmtNum(teamCount)}
+          </span>
+          <button class="btn btn-ghost btn-sm" data-who="${a.id}">من اطّلع؟</button>` : ''}
+
+        ${a.mine || can('users.manage') ? `
+          <span style="margin-inline-start:auto; display:flex; gap:6px">
+            ${!a.is_published
+              ? `<button class="btn btn-primary btn-sm" data-pub="${a.id}" data-to="1">نشر</button>`
+              : `<button class="btn btn-ghost btn-sm" data-pub="${a.id}" data-to="0">إلغاء النشر</button>`}
+            ${!a.locked ? `
+              <button class="icon-btn" data-edit="${a.id}" aria-label="تعديل">${ICONS.edit}</button>
+              <button class="icon-btn" data-del="${a.id}" aria-label="حذف">${ICONS.trash}</button>` : ''}
+          </span>` : ''}
+      </footer>
+    </article>`;
+}
+
+/* ------------------------------------------------------------------
+   الاطّلاع والإقرار
+   ------------------------------------------------------------------ */
+
+async function ack(id) {
+  const a = rows.find((x) => x.id === id);
+  const ok = await confirmDialog('تأكيد الاطّلاع',
+    `بتأكيدك يُسجَّل اسمك ووقتُ إقرارك بنصّ «${a.title}» كما هو الآن. `
+    + 'والإقرار لا يُسحب بعد إعطائه، ويصير نصُّ التعميم مقفولًا لا يُعدَّل.');
+  if (!ok) return;
+
+  const { error } = await sb.rpc('ack_announcement',
+    { p_announcement: id, p_acknowledge: true });
+  if (error) { toast(error.message, 'error'); return; }
+  toast('سُجِّل إقرارك.', 'ok');
+  await load();
+}
+
+async function seen(id) {
+  const { error } = await sb.rpc('ack_announcement',
+    { p_announcement: id, p_acknowledge: false });
+  if (error) { toast(error.message, 'error'); return; }
+  await load();
+}
+
+async function readers(id) {
+  const a = rows.find((x) => x.id === id);
+  const { data, error } = await sb.from('announcement_reads')
+    .select('read_at, acknowledged, member:profiles(full_name)')
+    .eq('announcement_id', id)
+    .order('read_at', { ascending: false });
+
+  const dlg = document.createElement('dialog');
+  dlg.className = 'modal';
+  dlg.innerHTML = `
+    <div class="m-head"><h3>من اطّلع: ${esc(a.title)}</h3>
+      <button class="icon-btn" id="wClose" aria-label="إغلاق">${ICONS.x}</button></div>
+    <div class="m-body">
+      ${error ? errorBlock('تعذّر التحميل', error.message)
+        : data?.length
+          ? `<div class="readers">${data.map((r) => `
+              <div>
+                <span>${esc(r.member?.full_name ?? '—')}</span>
+                <span class="small muted">
+                  ${r.acknowledged ? ICONS.check + ' أقرّت · ' : ''}${esc(fmtDateTime(r.read_at))}
+                </span>
+              </div>`).join('')}</div>`
+          : '<p class="muted small" style="margin:0">لم يطّلع عليه أحد بعد.</p>'}
+    </div>
+    <div class="m-foot"><button class="btn btn-ghost btn-sm" id="wDone">إغلاق</button></div>`;
+  document.body.append(dlg);
+  dlg.showModal();
+  const close = () => { dlg.close(); dlg.remove(); };
+  dlg.querySelector('#wClose').onclick = close;
+  dlg.querySelector('#wDone').onclick = close;
+}
+
+/* ------------------------------------------------------------------
+   النشر والتحرير
+   ------------------------------------------------------------------ */
+
+async function publish(id, to) {
+  const patch = to
+    ? { is_published: true, published_at: new Date().toISOString() }
+    : { is_published: false };
+  const { error, count } = await sb.from('announcements')
+    .update(patch, { count: 'exact' }).eq('id', id);
+  if (error) { toast(error.message, 'error'); return; }
+  if (!count) { toast('لم يُغيَّر — تعميمُ غيرك ليس لكِ.', 'error'); return; }
+  toast(to ? 'نُشر التعميم.' : 'أُلغي النشر.', 'ok');
+  await load();
+}
+
+function editAnn(id) {
+  const a = id ? rows.find((x) => x.id === id) : null;
+
+  const dlg = document.createElement('dialog');
+  dlg.className = 'modal wide';
+  dlg.innerHTML = `
+    <div class="m-head"><h3>${a ? 'تعديل التعميم' : 'تعميم جديد'}</h3>
+      <button class="icon-btn" id="aClose" aria-label="إغلاق">${ICONS.x}</button></div>
+    <div class="m-body">
+      <div id="aErr"></div>
+      <div class="grid-2">
+        <div class="field">
+          <label for="a_title">العنوان *</label>
+          <input class="input" id="a_title" maxlength="200" value="${esc(a?.title ?? '')}">
+        </div>
+        <div class="field">
+          <label for="a_kind">النوع</label>
+          <select class="input" id="a_kind">
+            ${Object.entries(KINDS).map(([k, v]) => `<option value="${k}"${
+              (a?.kind ?? 'announcement') === k ? ' selected' : ''}>${esc(v)}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+      <div class="field">
+        <label for="a_body">النص *</label>
+        <textarea class="input" id="a_body" rows="7">${esc(a?.body ?? '')}</textarea>
+      </div>
+      <div class="field">
+        <label for="a_ack" style="display:flex; align-items:center; gap:8px; cursor:pointer">
+          <input type="checkbox" id="a_ack"${a?.requires_ack ? ' checked' : ''}>
+          يتطلّب تأكيد الاطّلاع
+        </label>
+      </div>
+      <p class="small muted" style="margin:0">
+        ${ICONS.lock} عند أول إقرار يُقفل نصُّ التعميم فلا يُعدَّل ولا يُحذف:
+        الإقرار توقيعٌ على نصٍّ بعينه، ولا يصح أن يتغيّر النصُّ تحت التوقيع.
+        وللتصحيح بعد ذلك: تعميمٌ جديد.
+      </p>
+    </div>
+    <div class="m-foot">
+      <button class="btn btn-primary" id="aSave">${a ? 'حفظ' : 'حفظ كمسوّدة'}</button>
+      <button class="btn btn-ghost" id="aCancel">إلغاء</button>
+    </div>`;
+  document.body.append(dlg);
+  dlg.showModal();
+  dlg.querySelector('#a_title').focus();
+
+  const close = () => { dlg.close(); dlg.remove(); };
+  const fail = (m) => { dlg.querySelector('#aErr').innerHTML = `<div class="alert err">${esc(m)}</div>`; };
+  dlg.querySelector('#aClose').onclick = close;
+  dlg.querySelector('#aCancel').onclick = close;
+
+  dlg.querySelector('#aSave').onclick = async () => {
+    const title = dlg.querySelector('#a_title').value.trim();
+    const body = dlg.querySelector('#a_body').value.trim();
+    if (!title) { fail('العنوان مطلوب.'); return; }
+    if (!body) { fail('نصُّ التعميم مطلوب.'); return; }
+
+    const patch = {
+      title, body,
+      kind: dlg.querySelector('#a_kind').value,
+      requires_ack: dlg.querySelector('#a_ack').checked,
+    };
+
+    const { error } = a
+      ? await sb.from('announcements').update(patch).eq('id', a.id)
+      // المؤلِّفة لا تُرسَل من الواجهة اختيارًا: سياسة الإدراج تشترط
+      // author_id = app.uid()، لكن إرسالها صراحةً أوضح من الاعتماد على ضمني
+      : await sb.from('announcements').insert({ ...patch, author_id: profile().id });
+
+    if (error) { fail(error.message); return; }
+    close();
+    toast(a ? 'حُفظت التعديلات.' : 'حُفظ كمسوّدة. انشريه حين يكون جاهزًا.', 'ok');
+    await load();
+  };
+}
+
+async function removeAnn(id) {
+  const a = rows.find((x) => x.id === id);
+  if (!await confirmDialog('حذف التعميم', `سيُحذف «${a.title}» نهائيًا.`, true)) return;
+  const { error, count } = await sb.from('announcements')
+    .delete({ count: 'exact' }).eq('id', id);
+  if (error) { toast(error.message, 'error'); return; }
+  if (!count) { toast('لم يُحذف — تعميمُ غيرك ليس لكِ.', 'error'); return; }
+  toast('حُذف التعميم.', 'ok');
+  await load();
+}
+
+/* ------------------------------------------------------------------
+   الإقلاع
+   ------------------------------------------------------------------ */
+
+const { count } = await sb.from('profiles')
+  .select('id', { count: 'exact', head: true }).eq('is_active', true);
+teamCount = count ?? 0;
+await load();
+</script>
+
+</body>
+</html>

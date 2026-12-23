@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>لوحة التحكم | وَنَس</title>
+<link rel="icon" href="../images/favicon-64.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/portal.css">
+</head>
+<body>
+
+<script type="module">
+import { sb } from '../assets/supabase.js';
+import { requireSession, profile, can, canAny, myDepartments } from '../assets/auth.js';
+import {
+  renderShell, $, esc, fmtNum, fmtDate, timeAgo, loadingBlock, emptyBlock,
+  errorBlock, statusBadge, REPORT_STATUS, TASK_STATUS, ICONS, toast,
+} from '../assets/ui.js';
+
+const session = await requireSession();
+const content = await renderShell('dashboard', 'لوحة التحكم');
+const p = profile();
+
+const RANGES = {
+  today:  { label: 'اليوم',        days: 0 },
+  week:   { label: 'آخر أسبوع',    days: 7 },
+  month:  { label: 'آخر شهر',      days: 30 },
+  all:    { label: 'كل الفترات',   days: null },
+};
+let range = 'month';
+let customFrom = null, customTo = null;
+
+content.innerHTML = `
+  <div class="page-head">
+    <h2>أهلًا ${esc(p.full_name?.split(' ')[0] ?? '')}</h2>
+    <p>
+      ${esc(p.role_name ?? '')}
+      ${p.department_name ? ' · ' + esc(p.department_name) : ''}
+      ${p.position_ar ? ' · ' + esc(p.position_ar) : ''}
+    </p>
+  </div>
+
+  <div class="card" style="margin-bottom:20px">
+    <div class="card-body" style="padding:12px 16px">
+      <div class="row wrap">
+        <span class="small muted nowrap">الفترة الزمنية</span>
+        <div id="rangeBtns" class="row wrap" style="gap:6px"></div>
+        <div class="spacer" style="flex:1"></div>
+        <div class="row" style="gap:6px">
+          <input class="input" id="fromDate" type="date" style="width:150px" aria-label="من">
+          <input class="input" id="toDate" type="date" style="width:150px" aria-label="إلى">
+          <button class="btn btn-soft btn-sm" id="applyRange">تطبيق</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="stats">${loadingBlock('جارٍ قراءة الأرقام من قاعدة البيانات…')}</div>
+
+  <div class="grid-2" style="margin-top:4px">
+    <div class="card">
+      <div class="card-head">
+        <h3>آخر التقارير</h3>
+        <div class="spacer"></div>
+        <a class="btn btn-ghost btn-sm" href="reports/index.html">عرض الكل</a>
+      </div>
+      <div class="card-body flush" id="recentReports">${loadingBlock()}</div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h3>آخر الملفات المرفوعة</h3>
+        <div class="spacer"></div>
+        <a class="btn btn-ghost btn-sm" href="files/index.html">المكتبة</a>
+      </div>
+      <div class="card-body flush" id="recentFiles">${loadingBlock()}</div>
+    </div>
+  </div>
+
+  <div class="grid-2" style="margin-top:18px">
+    <div class="card">
+      <div class="card-head"><h3>مهامي المفتوحة</h3></div>
+      <div class="card-body flush" id="myTasks">${loadingBlock()}</div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h3>آخر التحديثات الإدارية</h3></div>
+      <div class="card-body flush" id="recentAnn">${loadingBlock()}</div>
+    </div>
+  </div>
+`;
+
+/* ---------------- أزرار الفترة ---------------- */
+
+const rangeBtns = $('#rangeBtns');
+rangeBtns.innerHTML = Object.entries(RANGES).map(([k, v]) =>
+  `<button class="btn btn-sm ${k === range ? 'btn-primary' : 'btn-ghost'}" data-range="${k}">
+     ${esc(v.label)}
+   </button>`).join('');
+
+rangeBtns.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-range]');
+  if (!b) return;
+  range = b.dataset.range;
+  customFrom = customTo = null;
+  $('#fromDate').value = ''; $('#toDate').value = '';
+  [...rangeBtns.children].forEach((x) => {
+    x.className = `btn btn-sm ${x.dataset.range === range ? 'btn-primary' : 'btn-ghost'}`;
+  });
+  loadStats();
+});
+
+$('#applyRange').addEventListener('click', () => {
+  const f = $('#fromDate').value, t = $('#toDate').value;
+  if (!f && !t) { toast('اختاري تاريخًا واحدًا على الأقل.', 'err'); return; }
+  if (f && t && f > t) { toast('تاريخ البداية بعد تاريخ النهاية.', 'err'); return; }
+  customFrom = f || null; customTo = t || null;
+  [...rangeBtns.children].forEach((x) => { x.className = 'btn btn-sm btn-ghost'; });
+  loadStats();
+});
+
+function rangeDates() {
+  if (customFrom || customTo) return [customFrom, customTo];
+  const days = RANGES[range].days;
+  if (days === null) return [null, null];
+  const to = new Date();
+  const from = new Date();
+  from.setDate(from.getDate() - days);
+  const iso = (d) => d.toISOString().slice(0, 10);
+  return [iso(from), iso(to)];
+}
+
+/* ---------------- الأرقام ---------------- */
+
+const CARDS = [
+  { key: 'departments',  label: 'الإدارات',             icon: 'departments', href: 'departments/index.html' },
+  { key: 'members',      label: 'أعضاء الفريق',         icon: 'team',        href: 'team/index.html' },
+  { key: 'circles_total',label: 'الدوائر',              icon: 'circles',     href: 'circles/index.html',
+    sub: (s) => `${fmtNum(s.circles_active)} نشطة · ${fmtNum(s.circles_paused)} متوقفة` },
+  { key: 'reports_new',  label: 'تقارير جديدة',         icon: 'reports',     href: 'reports/index.html' },
+  { key: 'reports_in_review', label: 'بانتظار المراجعة',icon: 'review',      href: 'reports/review.html',
+    perms: ['reports.review', 'reports.approve'] },
+  { key: 'reports_approved',  label: 'تقارير معتمدة',   icon: 'check',       href: 'reports/index.html', tone: 'good' },
+  { key: 'reports_needs_revision', label: 'تحتاج إلى تعديل', icon: 'edit',   href: 'reports/index.html', tone: 'alert' },
+  { key: 'tasks_open',   label: 'مهام مفتوحة',          icon: 'tasks',       href: 'tasks/index.html' },
+  { key: 'tasks_completed', label: 'مهام مكتملة',       icon: 'check',       href: 'tasks/index.html', tone: 'good' },
+  { key: 'tasks_overdue',label: 'مهام متأخرة',          icon: 'log',         href: 'tasks/index.html', tone: 'alert' },
+];
+
+async function loadStats() {
+  const box = $('#stats');
+  box.innerHTML = loadingBlock('جارٍ قراءة الأرقام…');
+
+  const [from, to] = rangeDates();
+  const { data, error } = await sb.rpc('dashboard_stats', { p_from: from, p_to: to });
+
+  if (error) { box.innerHTML = errorBlock(error); return; }
+
+  const cards = CARDS
+    .filter((c) => !c.perms || canAny(...c.perms))
+    .map((c) => `
+      <a class="stat ${c.tone ?? ''}" href="${c.href}">
+        <span class="lbl">${ICONS[c.icon] ?? ''}${esc(c.label)}</span>
+        <span class="num">${fmtNum(data[c.key])}</span>
+        ${c.sub ? `<span class="sub">${esc(c.sub(data))}</span>` : ''}
+      </a>`).join('');
+
+  const personal = [];
+  if (data.my_reports_revision > 0) {
+    personal.push(`<div class="alert warn"><b>لديك ${fmtNum(data.my_reports_revision)} تقرير أُعيد للتعديل</b>
+      <a href="reports/index.html?status=needs_revision">افتحيه الآن</a></div>`);
+  }
+  if (data.my_tasks_open > 0) {
+    personal.push(`<div class="alert info">لديك ${fmtNum(data.my_tasks_open)} مهمة مفتوحة.
+      <a href="tasks/index.html?mine=1">عرض مهامي</a></div>`);
+  }
+
+  box.innerHTML = personal.join('') + `<div class="stat-grid">${cards}</div>`;
+}
+
+/* ---------------- القوائم الجانبية ---------------- */
+
+async function loadRecentReports() {
+  const box = $('#recentReports');
+  const { data, error } = await sb
+    .from('reports')
+    .select('id,title,status,created_at,department_id,departments(name_ar),profiles!reports_author_id_fkey(full_name)')
+    .order('created_at', { ascending: false })
+    .limit(6);
+
+  if (error) { box.innerHTML = errorBlock(error); return; }
+  if (!data.length) {
+    box.innerHTML = emptyBlock('لا توجد تقارير بعد', 'التقارير التي تُرفع ستظهر هنا.');
+    return;
+  }
+
+  box.innerHTML = `
+    <div class="table-wrap"><table class="tbl">
+      <tbody>${data.map((r) => `
+        <tr>
+          <td>
+            <a href="reports/view.html?id=${esc(r.id)}"><b>${esc(r.title)}</b></a>
+            <div class="small muted">
+              ${esc(r.departments?.name_ar ?? '')}
+              ${r.profiles?.full_name ? ' · ' + esc(r.profiles.full_name) : ''}
+            </div>
+          </td>
+          <td class="nowrap">${statusBadge(REPORT_STATUS, r.status)}</td>
+          <td class="small muted nowrap">${esc(timeAgo(r.created_at))}</td>
+        </tr>`).join('')}
+      </tbody>
+    </table></div>`;
+}
+
+async function loadRecentFiles() {
+  const box = $('#recentFiles');
+  const { data, error } = await sb
+    .from('files')
+    .select('id,name,size_bytes,created_at,folder_id,folders(name),profiles(full_name)')
+    .order('created_at', { ascending: false })
+    .limit(6);
+
+  if (error) { box.innerHTML = errorBlock(error); return; }
+  if (!data.length) {
+    box.innerHTML = emptyBlock('لا توجد ملفات بعد', 'مكتبة الملفات تُبنى في المرحلة الثانية.');
+    return;
+  }
+
+  box.innerHTML = `
+    <div class="table-wrap"><table class="tbl">
+      <tbody>${data.map((f) => `
+        <tr>
+          <td>
+            <a href="files/index.html?folder=${esc(f.folder_id)}"><b>${esc(f.name)}</b></a>
+            <div class="small muted">${esc(f.folders?.name ?? '')}</div>
+          </td>
+          <td class="small muted nowrap">${esc(timeAgo(f.created_at))}</td>
+        </tr>`).join('')}
+      </tbody>
+    </table></div>`;
+}
+
+async function loadMyTasks() {
+  const box = $('#myTasks');
+  const { data, error } = await sb
+    .from('tasks')
+    .select('id,title,status,due_date,priority')
+    .eq('assignee_id', p.id)
+    .neq('status', 'completed')
+    .order('due_date', { ascending: true, nullsFirst: false })
+    .limit(6);
+
+  if (error) { box.innerHTML = errorBlock(error); return; }
+  if (!data.length) {
+    box.innerHTML = emptyBlock('لا مهام مفتوحة', 'لا شيء مكلَّفة به حاليًا.');
+    return;
+  }
+
+  box.innerHTML = `
+    <div class="table-wrap"><table class="tbl">
+      <tbody>${data.map((t) => {
+        const late = t.due_date && t.due_date < new Date().toISOString().slice(0, 10);
+        return `
+        <tr>
+          <td><a href="tasks/view.html?id=${esc(t.id)}"><b>${esc(t.title)}</b></a></td>
+          <td class="nowrap">${statusBadge(TASK_STATUS, t.status)}</td>
+          <td class="small nowrap ${late ? '' : 'muted'}"
+              style="${late ? 'color:var(--danger);font-weight:600' : ''}">
+            ${t.due_date ? esc(fmtDate(t.due_date)) : 'بلا موعد'}
+          </td>
+        </tr>`;
+      }).join('')}
+      </tbody>
+    </table></div>`;
+}
+
+async function loadAnnouncements() {
+  const box = $('#recentAnn');
+  const { data, error } = await sb
+    .from('announcements')
+    .select('id,title,kind,published_at,requires_ack')
+    .eq('is_published', true)
+    .order('published_at', { ascending: false })
+    .limit(5);
+
+  if (error) { box.innerHTML = errorBlock(error); return; }
+  if (!data.length) {
+    box.innerHTML = emptyBlock('لا تعاميم منشورة', 'التعاميم تُبنى في المرحلة الخامسة.');
+    return;
+  }
+
+  box.innerHTML = `
+    <div class="table-wrap"><table class="tbl">
+      <tbody>${data.map((a) => `
+        <tr>
+          <td>
+            <a href="announcements/view.html?id=${esc(a.id)}"><b>${esc(a.title)}</b></a>
+            ${a.requires_ack ? '<span class="badge warn" style="margin-inline-start:6px">يتطلب تأكيد اطلاع</span>' : ''}
+          </td>
+          <td class="small muted nowrap">${esc(timeAgo(a.published_at))}</td>
+        </tr>`).join('')}
+      </tbody>
+    </table></div>`;
+}
+
+await Promise.all([
+  loadStats(),
+  loadRecentReports(),
+  loadRecentFiles(),
+  loadMyTasks(),
+  loadAnnouncements(),
+]);
+</script>
+
+</body>
+</html>

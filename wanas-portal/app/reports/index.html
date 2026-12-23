@@ -1,0 +1,328 @@
+﻿<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>التقارير | وَنَس</title>
+<link rel="icon" href="../../images/favicon-64.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/portal.css">
+<style>
+  .filters { display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; margin-bottom:18px }
+  .filters .field { margin:0 }
+  .filters .input, .filters select { min-width:148px }
+  .cycle { display:flex; flex-wrap:wrap; gap:0; margin:0 0 20px; list-style:none; padding:0 }
+  .cycle li {
+    display:flex; align-items:center; gap:7px; font-size:13px; color:var(--brown-3);
+    background:var(--bg-2); padding:7px 13px; border:1px solid var(--line); border-inline-start:0;
+  }
+  .cycle li:first-child { border-inline-start:1px solid var(--line); border-radius:0 9px 9px 0 }
+  .cycle li:last-child  { border-radius:9px 0 0 9px }
+  .cycle .n { width:19px; height:19px; border-radius:50%; background:var(--brown-3);
+              color:#fff; font-size:11px; display:grid; place-items:center; flex:none }
+  .r-title { font-weight:600; color:var(--brown) }
+  .r-title a { color:inherit; text-decoration:none }
+  .r-title a:hover { text-decoration:underline }
+  .r-meta { font-size:12.5px; color:var(--brown-3); margin-top:3px }
+</style>
+</head>
+<body>
+
+<script type="module">
+import { sb } from '../../assets/supabase.js';
+import { requireSession, myDepartments } from '../../assets/auth.js';
+import {
+  renderShell, $, esc, fmtDate, fmtDateTime, loadingBlock, emptyBlock, errorBlock,
+  toast, statusBadge, REPORT_STATUS, ICONS, can, profile,
+} from '../../assets/ui.js';
+
+await requireSession();
+const content = await renderShell('reports', 'التقارير');
+
+const me = profile();
+const canCreate = can('reports.create');
+const myDeptIds = new Set((myDepartments() ?? []).map((d) => d.id));
+
+let departments = [];
+let types = [];
+
+content.innerHTML = `
+  <div class="page-head">
+    <h2>التقارير</h2>
+    <p>
+      كل تقرير يمرّ بدورة مراجعة من ست مراحل. لا تظهر هنا إلا التقارير التي
+      تملكين صلاحية الاطلاع عليها، والحالة لا تتغيّر إلا من صفحة التقرير —
+      فتُسجَّل كل خطوة باسم من نفّذتها ووقتها.
+    </p>
+  </div>
+
+  <ol class="cycle" aria-label="مراحل دورة المراجعة">
+    <li><span class="n">١</span> مسودة</li>
+    <li><span class="n">٢</span> تم الإرسال</li>
+    <li><span class="n">٣</span> قيد المراجعة</li>
+    <li><span class="n">٤</span> يحتاج إلى تعديل</li>
+    <li><span class="n">٥</span> تمت الموافقة</li>
+    <li><span class="n">٦</span> مؤرشف</li>
+  </ol>
+
+  <div class="filters" id="filters"></div>
+  <div id="wrap">${loadingBlock()}</div>
+`;
+
+/* ------------------------------------------------------------------
+   المرشّحات
+   ------------------------------------------------------------------ */
+
+const F = { status: '', department: '', from: '', to: '', mine: false, search: '' };
+
+function renderFilters() {
+  $('#filters').innerHTML = `
+    <div class="field">
+      <label for="fStatus">الحالة</label>
+      <select class="input" id="fStatus">
+        <option value="">كل الحالات</option>
+        ${Object.entries(REPORT_STATUS).map(([k, v]) =>
+          `<option value="${k}"${F.status === k ? ' selected' : ''}>${esc(v.label)}</option>`).join('')}
+      </select>
+    </div>
+    <div class="field">
+      <label for="fDept">الإدارة</label>
+      <select class="input" id="fDept">
+        <option value="">كل ما يظهر لي</option>
+        ${departments.map((d) =>
+          `<option value="${d.id}"${F.department === d.id ? ' selected' : ''}>${esc(d.name_ar)}</option>`).join('')}
+      </select>
+    </div>
+    <div class="field">
+      <label for="fFrom">من تاريخ</label>
+      <input class="input" type="date" id="fFrom" value="${esc(F.from)}">
+    </div>
+    <div class="field">
+      <label for="fTo">إلى تاريخ</label>
+      <input class="input" type="date" id="fTo" value="${esc(F.to)}">
+    </div>
+    <div class="field">
+      <label for="fSearch">بحث في العنوان</label>
+      <input class="input" type="search" id="fSearch" value="${esc(F.search)}" placeholder="اكتبي كلمة…">
+    </div>
+    <div class="field">
+      <label for="fMine">&nbsp;</label>
+      <label class="small" style="display:flex; align-items:center; gap:7px; padding-block:9px">
+        <input type="checkbox" id="fMine"${F.mine ? ' checked' : ''}> تقاريري فقط
+      </label>
+    </div>
+    <div class="field" style="margin-inline-start:auto">
+      <label>&nbsp;</label>
+      <div style="display:flex; gap:8px">
+        ${canCreate ? `<button class="btn btn-primary" id="bNew">${ICONS.plus} تقرير جديد</button>` : ''}
+        <button class="btn btn-ghost" id="bReset">تصفير</button>
+      </div>
+    </div>
+  `;
+
+  const on = (sel, key, prop = 'value') => {
+    const n = $(sel);
+    n.addEventListener('change', () => {
+      F[key] = prop === 'checked' ? n.checked : n.value;
+      load();
+    });
+  };
+  on('#fStatus', 'status');
+  on('#fDept', 'department');
+  on('#fFrom', 'from');
+  on('#fTo', 'to');
+  on('#fMine', 'mine', 'checked');
+
+  let t;
+  $('#fSearch').addEventListener('input', (e) => {
+    clearTimeout(t);
+    t = setTimeout(() => { F.search = e.target.value.trim(); load(); }, 300);
+  });
+
+  $('#bReset').addEventListener('click', () => {
+    Object.assign(F, { status: '', department: '', from: '', to: '', mine: false, search: '' });
+    renderFilters();
+    load();
+  });
+  if (canCreate) $('#bNew').addEventListener('click', newReport);
+}
+
+/* ------------------------------------------------------------------
+   القائمة
+   ------------------------------------------------------------------ */
+
+async function load() {
+  const wrap = $('#wrap');
+  wrap.innerHTML = loadingBlock();
+  const { data, error } = await sb.rpc('list_reports', {
+    p_status:     F.status || null,
+    p_department: F.department || null,
+    p_from:       F.from || null,
+    p_to:         F.to || null,
+    p_mine:       F.mine,
+    p_search:     F.search || null,
+  });
+  if (error) { wrap.innerHTML = errorBlock('تعذّر تحميل التقارير', error.message); return; }
+  render(data ?? []);
+}
+
+function render(rows) {
+  const wrap = $('#wrap');
+  if (!rows.length) {
+    wrap.innerHTML = emptyBlock('لا تقارير مطابقة', 'جرّبي تغيير المرشّحات.');
+    return;
+  }
+
+  wrap.innerHTML = `
+    <p class="small muted" style="margin:0 0 10px">${rows.length} تقرير</p>
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>التقرير</th><th>الإدارة</th><th>الكاتبة</th>
+            <th>الفترة</th><th>الحالة</th><th>آخر تحديث</th><th></th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rows.map((r) => `
+            <tr>
+              <td>
+                <div class="r-title"><a href="view.html?id=${r.id}">${esc(r.title)}</a></div>
+                <div class="r-meta">
+                  ${r.report_type ? esc(r.report_type) : 'بلا نوع'}${
+                    Number(r.attachments) ? ` · ${r.attachments} مرفق` : ''}${
+                    Number(r.comments) ? ` · ${r.comments} ملاحظة` : ''}
+                </div>
+              </td>
+              <td>${esc(r.department)}</td>
+              <td>${esc(r.author)}${r.author_id === me.id ? ' <span class="muted">(أنا)</span>' : ''}</td>
+              <td class="nowrap">${
+                r.period_start || r.period_end
+                  ? `${fmtDate(r.period_start)} ← ${fmtDate(r.period_end)}`
+                  : '<span class="muted">—</span>'}</td>
+              <td>${statusBadge(REPORT_STATUS, r.status)}</td>
+              <td class="nowrap muted">${fmtDateTime(r.updated_at)}</td>
+              <td><a class="btn btn-ghost btn-sm" href="view.html?id=${r.id}">فتح</a></td>
+            </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+/* ------------------------------------------------------------------
+   تقرير جديد — مسودة دائمًا
+   ------------------------------------------------------------------ */
+
+function newReport() {
+  // سياسة reports_insert تفرض in_department، فعرض إدارة لا تنتمي إليها
+  // يَعِد بما سترفضه القاعدة. نعرض ما تستطيع الكتابة فيه فقط.
+  const mine = departments.filter((d) => myDeptIds.has(d.id));
+  if (!mine.length) {
+    toast('لستِ منتسبة إلى أي إدارة، فلا يمكن إنشاء تقرير.', 'warn');
+    return;
+  }
+
+  const dlg = document.createElement('dialog');
+  dlg.className = 'modal wide';
+  dlg.innerHTML = `
+    <div class="m-head"><h3>تقرير جديد</h3>
+      <button class="icon-btn" id="nClose" aria-label="إغلاق">${ICONS.x}</button></div>
+    <div class="m-body">
+      <div id="nErr"></div>
+      <p class="small muted" style="margin-top:0">
+        يُحفظ التقرير <b>مسودةً</b> ويبقى لكِ وحدكِ حتى ترسليه للمراجعة.
+        لا تُدرَج في التقارير الإدارية أسماء المشاركات ولا أي تفاصيل خاصة بهن.
+      </p>
+      <div class="field">
+        <label for="n_title">عنوان التقرير *</label>
+        <input class="input" id="n_title" maxlength="200" placeholder="تقرير شهر ديسمبر — إدارة…">
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label for="n_dept">الإدارة *</label>
+          <select class="input" id="n_dept">
+            ${mine.map((d) => `<option value="${d.id}">${esc(d.name_ar)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field">
+          <label for="n_type">نوع التقرير</label>
+          <select class="input" id="n_type">
+            <option value="">— بلا نوع —</option>
+            ${types.map((t) => `<option value="${t.id}">${esc(t.name_ar)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field">
+          <label for="n_from">بداية الفترة</label>
+          <input class="input" type="date" id="n_from">
+        </div>
+        <div class="field">
+          <label for="n_to">نهاية الفترة</label>
+          <input class="input" type="date" id="n_to">
+        </div>
+      </div>
+      <div class="field">
+        <label for="n_summary">ملخّص</label>
+        <textarea class="input" id="n_summary" rows="3" placeholder="ملخّص تنفيذي مختصر"></textarea>
+      </div>
+    </div>
+    <div class="m-foot">
+      <button class="btn btn-primary" id="nSave">إنشاء المسودة</button>
+      <button class="btn btn-ghost" id="nCancel">إلغاء</button>
+    </div>`;
+  document.body.append(dlg);
+  dlg.showModal();
+  dlg.querySelector('#n_title').focus();
+
+  const close = () => { dlg.close(); dlg.remove(); };
+  const fail = (m) => { dlg.querySelector('#nErr').innerHTML = `<div class="alert err">${esc(m)}</div>`; };
+  dlg.querySelector('#nClose').onclick = close;
+  dlg.querySelector('#nCancel').onclick = close;
+
+  dlg.querySelector('#nSave').onclick = async () => {
+    const title = dlg.querySelector('#n_title').value.trim();
+    if (!title) { fail('العنوان مطلوب.'); return; }
+    const from = dlg.querySelector('#n_from').value || null;
+    const to = dlg.querySelector('#n_to').value || null;
+    if (from && to && from > to) { fail('بداية الفترة بعد نهايتها.'); return; }
+
+    const { data, error } = await sb.from('reports').insert({
+      title,
+      department_id:  dlg.querySelector('#n_dept').value,
+      author_id:      me.id,
+      report_type_id: dlg.querySelector('#n_type').value || null,
+      period_start:   from,
+      period_end:     to,
+      summary:        dlg.querySelector('#n_summary').value.trim() || null,
+      // الحالة لا تُرسَل: القاعدة تضعها draft افتراضًا، وسياسة الإدراج
+      // ترفض أي قيمة سواها، فلا حاجة لأن تثق الواجهة بنفسها هنا.
+    }).select('id').single();
+
+    if (error) { fail(error.message); return; }
+    close();
+    location.href = `view.html?id=${data.id}`;
+  };
+}
+
+/* ------------------------------------------------------------------
+   الإقلاع
+   ------------------------------------------------------------------ */
+
+const [d, t] = await Promise.all([
+  sb.from('departments').select('id,name_ar').eq('is_active', true).order('sort_order'),
+  sb.from('report_types').select('id,name_ar').eq('is_active', true).order('name_ar'),
+]);
+if (d.error) {
+  $('#wrap').innerHTML = errorBlock('تعذّر تحميل الإدارات', d.error.message);
+} else {
+  departments = d.data ?? [];
+  types = t.error ? [] : (t.data ?? []);
+  renderFilters();
+  await load();
+}
+</script>
+
+</body>
+</html>

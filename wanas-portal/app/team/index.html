@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>أعضاء الفريق | وَنَس</title>
+<link rel="icon" href="../../images/favicon-64.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/portal.css">
+</head>
+<body>
+
+<script type="module">
+import { sb } from '../../assets/supabase.js';
+import { requireSession, profile, can } from '../../assets/auth.js';
+import {
+  renderShell, $, esc, initials, timeAgo, loadingBlock, emptyBlock,
+  errorBlock, ICONS,
+} from '../../assets/ui.js';
+
+await requireSession();
+const content = await renderShell('team', 'أعضاء الفريق');
+const me = profile();
+
+let rows = [], q = '', dept = 'all', departments = [];
+
+content.innerHTML = `
+  <div class="page-head">
+    <h2>فريق وَنَس</h2>
+    <p id="scopeNote">—</p>
+  </div>
+
+  <div class="card" style="margin-bottom:18px">
+    <div class="card-body" style="padding:12px 16px">
+      <div class="row wrap">
+        <div class="search-box" style="max-width:280px">
+          ${ICONS.search}
+          <input class="input" id="q" type="search" placeholder="بحث بالاسم أو المنصب…">
+        </div>
+        <div class="select-wrap">
+          <select class="select" id="deptFilter" style="width:200px">
+            <option value="all">كل الإدارات</option>
+          </select>
+        </div>
+        <div class="spacer" style="flex:1"></div>
+        ${can('users.manage')
+          ? `<a class="btn btn-soft" href="../admin/users.html">إدارة الحسابات</a>` : ''}
+      </div>
+    </div>
+  </div>
+
+  <div class="card"><div class="card-body flush" id="list">${loadingBlock()}</div></div>
+`;
+
+async function load() {
+  const [r, d] = await Promise.all([
+    sb.from('profiles')
+      // التلميح ‎!department_id‎ ضروري: الجدولان تربطهما علاقتان
+      // (الانتماء، والإشراف عبر manager_id)، والغامض يُرفض لا يُخمَّن.
+      .select('id,full_name,email,phone,position_ar,is_active,last_sign_in_at,'
+            + 'department_id,roles(name_ar),departments!department_id(name_ar)')
+      .order('full_name'),
+    sb.from('departments').select('id,name_ar').order('sort_order'),
+  ]);
+
+  if (r.error) { $('#list').innerHTML = errorBlock(r.error); return; }
+  rows = r.data;
+  departments = d.error ? [] : d.data;
+
+  $('#scopeNote').textContent = can('users.view')
+    ? `${rows.length} عضوة في كل الإدارات.`
+    : `تظهر لك عضوات إدارتك فقط — ${rows.length} عضوة.`;
+
+  $('#deptFilter').innerHTML = `<option value="all">كل الإدارات</option>` +
+    departments.map((x) => `<option value="${esc(x.id)}">${esc(x.name_ar)}</option>`).join('');
+
+  render();
+}
+
+function render() {
+  const box = $('#list');
+  const list = rows.filter((u) => {
+    if (dept !== 'all' && u.department_id !== dept) return false;
+    if (!q) return true;
+    const t = q.toLowerCase();
+    return (u.full_name ?? '').toLowerCase().includes(t)
+        || (u.position_ar ?? '').toLowerCase().includes(t);
+  });
+
+  if (!list.length) { box.innerHTML = emptyBlock('لا توجد نتائج'); return; }
+
+  box.innerHTML = `
+    <div class="table-wrap"><table class="tbl">
+      <thead><tr>
+        <th>العضوة</th><th>الدور</th><th>الإدارة</th><th>المنصب</th><th>النشاط</th>
+      </tr></thead>
+      <tbody>${list.map((u) => `
+        <tr>
+          <td>
+            <div class="row" style="gap:10px">
+              <span style="width:32px;height:32px;border-radius:50%;background:var(--bg-3);
+                    display:grid;place-items:center;font-size:12px;font-weight:700;flex:0 0 auto">
+                ${esc(initials(u.full_name))}
+              </span>
+              <span>
+                <b>${esc(u.full_name)}</b>
+                ${u.id === me.id ? '<span class="badge muted" style="margin-inline-start:6px">أنت</span>' : ''}
+                ${!u.is_active ? '<span class="badge danger" style="margin-inline-start:6px">موقوف</span>' : ''}
+                <div class="small muted" dir="ltr" style="text-align:start">${esc(u.email)}</div>
+              </span>
+            </div>
+          </td>
+          <td class="nowrap">${esc(u.roles?.name_ar ?? '—')}</td>
+          <td class="nowrap">${
+            u.departments?.name_ar ? esc(u.departments.name_ar)
+            : u.department_id ? '<span class="muted">إدارة أخرى</span>'
+            : '<span class="muted">بلا إدارة</span>'}</td>
+          <td class="small">${esc(u.position_ar ?? '—')}</td>
+          <td class="small muted nowrap">${esc(u.last_sign_in_at ? timeAgo(u.last_sign_in_at) : 'لم تدخل بعد')}</td>
+        </tr>`).join('')}
+      </tbody>
+    </table></div>`;
+}
+
+$('#q').addEventListener('input', (e) => { q = e.target.value.trim(); render(); });
+$('#deptFilter').addEventListener('change', (e) => { dept = e.target.value; render(); });
+
+await load();
+</script>
+
+</body>
+</html>

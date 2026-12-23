@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap');
+@import url('../../fonts/fonts.css');
 
 /* =====================================================================
    مبادرة وَنَس — الهوية البصرية
@@ -92,14 +92,14 @@ h1,h2,h3,p,ul,ol{margin-top:0}
 .sec{padding:96px 7%}
 .sec-alt{background:var(--bg-2)}
 .sec-dark{background:var(--brown);color:#f3e7d8}
-.sec-dark h2,.sec-dark h3{color:#fdfaf6}
+.sec-dark h1,.sec-dark h2,.sec-dark h3{color:#fdfaf6}
 .kicker{
   display:flex;align-items:center;gap:10px;
   font-size:11px;letter-spacing:2px;color:var(--accent);margin:0 0 10px;
 }
 .kicker b{display:block;width:26px;height:1px;background:var(--accent)}
 .sec-dark .kicker{color:#d7b795}
-h2{font-size:clamp(28px,3.6vw,42px);line-height:1.5;letter-spacing:-.5px;margin:0 0 14px}
+h1,h2{font-size:clamp(28px,3.6vw,42px);line-height:1.5;letter-spacing:-.5px;margin:0 0 14px}
 .lead{font-size:15px;color:var(--brown-3);max-width:620px;line-height:2.1}
 .sec-dark .lead{color:#cdb79f}
 .head{max-width:700px;margin-bottom:44px}
@@ -190,12 +190,45 @@ h2{font-size:clamp(28px,3.6vw,42px);line-height:1.5;letter-spacing:-.5px;margin:
   display:grid;place-items:center;color:var(--bg);font-size:38px;position:relative;
 }
 .circle-top img{width:100%;height:100%;object-fit:cover}
+/* الرمز الافتراضي حين لا توجد صورة خاصة بالدائرة */
+.circle-top img.circle-mark{
+  width:62px;height:62px;object-fit:contain;opacity:.5;
+  transition:transform .6s var(--ease),opacity .6s var(--ease);
+}
+.circle-card:hover img.circle-mark{transform:scale(1.08);opacity:.72}
 .circle-body{padding:22px 24px;flex:1}
 .circle-body h3{font-size:19px;margin:0 0 6px}
 .circle-body p{font-size:13px;color:var(--brown-3);line-height:1.95;margin:0 0 14px}
 .meta{display:grid;gap:7px;font-size:12px;border-top:1px solid var(--line);padding-top:14px}
 .meta div{display:flex;gap:8px}
 .meta span{color:var(--brown-3);min-width:96px}
+
+/* زر واتساب الأخصائية */
+.person-wa{
+  display:flex;align-items:center;justify-content:center;gap:6px;
+  margin-top:14px;padding:10px 14px;border-radius:11px;
+  background:var(--bg-2);border:1px solid var(--line);
+  font-size:12.5px;font-weight:600;color:var(--brown);
+  text-decoration:none;
+  transition:background .3s var(--ease),border-color .3s var(--ease),transform .3s var(--ease);
+}
+.person-wa bdi{unicode-bidi:isolate;letter-spacing:.3px}
+.person-wa:hover{background:var(--bg-3);border-color:var(--accent);transform:translateY(-1px)}
+
+/* المشرفات ومواعيد المجموعات داخل بطاقة الدائرة */
+.sessions{margin-top:14px;border-top:1px solid var(--line);padding-top:14px}
+.sessions h4{
+  margin:0 0 9px;font-size:11px;font-weight:600;letter-spacing:.5px;
+  color:var(--brown-3);text-transform:none;
+}
+.sessions ul{list-style:none;margin:0;padding:0;display:grid;gap:7px}
+.sessions li{
+  display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;
+  font-size:12.5px;background:var(--bg-2);border-radius:9px;padding:8px 11px;
+}
+.sessions b{font-weight:600;color:var(--brown)}
+.sessions li>span{color:var(--brown-3);margin-inline-start:auto;white-space:nowrap}
+.sessions i{flex:1 0 100%;font-style:normal;font-size:11px;color:var(--brown-3);opacity:.85}
 .tag{
   display:inline-block;font-size:11px;padding:3px 11px;border-radius:40px;
   background:var(--bg-2);color:var(--brown-2);margin:0 0 10px;
@@ -219,6 +252,9 @@ h2{font-size:clamp(28px,3.6vw,42px);line-height:1.5;letter-spacing:-.5px;margin:
   display:grid;place-items:center;font-size:23px;font-weight:700;
 }
 .avatar img{width:100%;height:100%;object-fit:cover}
+/* لوجو بدل صورة: خلفية فاتحة ليظهر الرمز الداكن كاملًا بلا قصّ */
+.avatar-logo{background:var(--surface);border:1px solid var(--line)}
+.avatar-logo img{object-fit:contain;padding:9px}
 .person-head h3{font-size:17px;margin:0 0 2px}
 .person-head span{font-size:12px;color:var(--accent)}
 .person p{font-size:13px;color:var(--brown-3);line-height:2;margin:0 0 14px}
@@ -244,6 +280,9 @@ h2{font-size:clamp(28px,3.6vw,42px);line-height:1.5;letter-spacing:-.5px;margin:
   display:grid;place-items:center;font-size:12px;
 }
 .steps.two{grid-template-columns:1fr 1fr;gap:18px 40px}
+/* عنوان القاعدة داخل البند */
+.steps b{font-weight:700}
+.sec-dark .steps b{color:#fdfaf6}
 
 /* ---------------- تنبيه / حدود الممارسة ---------------- */
 .notice{
@@ -272,7 +311,10 @@ h2{font-size:clamp(28px,3.6vw,42px);line-height:1.5;letter-spacing:-.5px;margin:
 .c-link:hover::after{transform:scaleX(1)}
 .c-link span{color:var(--brown-3)}
 .c-link b{font-weight:600}
-.c-link.off{opacity:.55;pointer-events:none}
+/* رابط لم يُحدَّد بعد في content.js — يظهر معطّلًا بوضوح بدل أن يبدو قابلًا للضغط */
+.off{opacity:.45;pointer-events:none;cursor:default}
+.btn.off{border-style:dashed}
+.c-link.off{opacity:.55}
 
 /* ---------------- نص قانوني ---------------- */
 .prose{max-width:780px}
@@ -377,3 +419,7 @@ h2{font-size:clamp(28px,3.6vw,42px);line-height:1.5;letter-spacing:-.5px;margin:
   }
   [data-rv]{opacity:1 !important;transform:none !important}
 }
+
+/* تنبيه أسفل أزرار الاستمارات: يوضّح شرط حساب جوجل */
+.form-note{margin:14px 0 0;font-size:13px;line-height:1.9;color:var(--muted,#7a6a58);max-width:62ch}
+.form-note a{color:inherit;text-decoration:underline;text-underline-offset:3px}

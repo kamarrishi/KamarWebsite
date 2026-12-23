@@ -3,6 +3,15 @@
    يقرأ البيانات من data/content.js ويعرضها في الصفحات.
    لا تحتاجين تعديل هذا الملف لتحديث المحتوى.
    ===================================================================== */
+/* mirror: asset base taken from this script's own URL, so images resolve from any page depth */
+var WANAS_BASE = (function () {
+  var s = document.currentScript;
+  var u = s ? s.src : '';
+  var i = u.indexOf('/assets/wanas.js');
+  return i >= 0 ? u.slice(0, i + 1) : 'images/';
+})();
+
+
 
 (function () {
   'use strict';
@@ -59,9 +68,10 @@
   /* ---------- 2) الدوائر ---------- */
   function circleCard(c) {
     var paused = c.status === 'paused';
+    // بلا صورة خاصة: يظهر رمز المبادرة بدل حرف مكرر في كل البطاقات
     var art = c.image
-      ? '<img src="images/' + esc(c.image) + '" alt="">'
-      : '<span>' + esc(firstLetter(c.name)) + '</span>';
+      ? '<img src="' + WANAS_BASE + 'images/' + esc(c.image) + '" alt="">'
+      : '<img class="circle-mark" src="' + WANAS_BASE + 'images/logo-mark.png" alt="">';
 
     var rows = '';
     function row(label, value) {
@@ -71,8 +81,33 @@
     rows += row('الموضوع', c.topic);
     rows += row('الفئة', c.group);
     rows += row('الفئة العمرية', c.ages);
-    rows += row('المشرفة', c.supervisor);
     rows += row('طبيعة اللقاءات', c.format);
+
+    // المجموعات: لكل مجموعة مشرفتها وموعدها.
+    // الدائرة الواحدة قد تُعقد أكثر من مرة بمشرفات مختلفة.
+    var ses = (c.sessions || []).filter(function (s) {
+      return s && (s.supervisor || s.day || s.time);
+    });
+    var sessions = '';
+    if (ses.length) {
+      // العنوان يتغيّر حسب ما هو متاح: مشرفة فقط، أو مشرفة وموعد
+      var anyWhen = ses.some(function (s) { return s.day || s.time; });
+      var head = anyWhen
+        ? (ses.length > 1 ? 'المجموعات ومواعيدها' : 'المشرفة والموعد')
+        : (ses.length > 1 ? 'المشرفات' : 'المشرفة');
+      sessions =
+        '<div class="sessions">' +
+          '<h4>' + head + '</h4>' +
+          '<ul>' + ses.map(function (s) {
+            var when = [s.day, s.time].filter(Boolean).join(' · ');
+            return '<li>' +
+              (s.supervisor ? '<b>' + esc(s.supervisor) + '</b>' : '') +
+              (when ? '<span>' + esc(when) + '</span>' : '') +
+              (s.alt ? '<i>موعد بديل: ' + esc(s.alt) + '</i>' : '') +
+            '</li>';
+          }).join('') + '</ul>' +
+        '</div>';
+    }
 
     return '' +
       '<article class="circle-card" data-rv>' +
@@ -82,6 +117,7 @@
           '<h3>' + esc(c.name) + '</h3>' +
           '<p>' + esc(c.description) + '</p>' +
           (rows ? '<div class="meta">' + rows + '</div>' : '') +
+          sessions +
         '</div>' +
       '</article>';
   }
@@ -100,27 +136,45 @@
     var countEl = $('#circleCount');
 
     // تعبئة قوائم التصنيف من البيانات نفسها
+    // القيمة قد تكون نصًا مفردًا (group) أو مصفوفة (tags)
     function fill(select, key) {
       if (!select) return;
       var seen = {};
-      all.forEach(function (c) { if (c[key]) seen[c[key]] = 1; });
+      all.forEach(function (c) {
+        var v = c[key];
+        if (!v) return;
+        (Array.isArray(v) ? v : [v]).forEach(function (one) {
+          if (one) seen[one] = 1;
+        });
+      });
       Object.keys(seen).sort().forEach(function (v) {
         var o = document.createElement('option');
         o.value = v; o.textContent = v;
         select.appendChild(o);
       });
     }
-    fill(fTopic, 'topic');
+    fill(fTopic, 'tags');
     fill(fGroup, 'group');
+
+    // نص البحث لكل دائرة: الاسم والوصف والموضوع والفئة
+    // والتصنيفات وأسماء المشرفات وأيام اللقاءات
+    function haystack(c) {
+      var parts = [c.name, c.description, c.topic, c.group, c.ages]
+        .concat(c.tags || []);
+      (c.sessions || []).forEach(function (s) {
+        parts.push(s.supervisor, s.day, s.time);
+      });
+      return parts.filter(Boolean).join(' ');
+    }
 
     function draw() {
       var q = search ? search.value.trim() : '';
       var list = all.filter(function (c) {
         if (onlyActive && !isActive(c)) return false;
         if (fStatus && fStatus.value === 'active' && !isActive(c)) return false;
-        if (fTopic && fTopic.value && c.topic !== fTopic.value) return false;
+        if (fTopic && fTopic.value && (c.tags || []).indexOf(fTopic.value) === -1) return false;
         if (fGroup && fGroup.value && c.group !== fGroup.value) return false;
-        if (q && String(c.name || '').indexOf(q) === -1) return false;
+        if (q && haystack(c).indexOf(q) === -1) return false;
         return true;
       });
       if (limit > 0) list = list.slice(0, limit);
@@ -145,11 +199,35 @@
   }
 
   /* ---------- 3) الأخصائيات ---------- */
+  // الرقم يُحفظ محليًا (01xxxxxxxxx) ويُشتق منه رابط واتساب الدولي
+  function waDigits(num) {
+    var d = String(num || '').replace(/\D/g, '');
+    if (d.indexOf('0') === 0) d = '20' + d.slice(1);
+    return d;
+  }
+  function waPretty(num) {
+    var d = String(num || '').replace(/\D/g, '');
+    if (d.length !== 11) return num;
+    return d.slice(0, 3) + ' ' + d.slice(3, 7) + ' ' + d.slice(7);
+  }
+
   function personCard(p, opts) {
     opts = opts || {};
     var photo = p.photo
-      ? '<img src="images/' + esc(p.photo) + '" alt="">'
+      ? '<img src="' + WANAS_BASE + 'images/' + esc(p.photo) + '" alt="">'
       : esc(firstLetter(p.name));
+    // لوجو لا صورة شخصية: يُعرض كاملًا على خلفية فاتحة بدل أن يُقصّ
+    var avatarClass = 'avatar' + (p.photoFit === 'contain' ? ' avatar-logo' : '');
+
+    // bdi يعزل الرقم عن اتجاه الصفحة، وإلا انعكس ترتيب مجموعات الأرقام
+    var wa = p.whatsapp
+      ? '<a class="person-wa" href="https://wa.me/' + esc(waDigits(p.whatsapp)) + '"' +
+        ' target="_blank" rel="noopener">' +
+          '<span>واتساب</span>' +
+          '<bdi dir="ltr">' + esc(waPretty(p.whatsapp)) + '</bdi>' +
+          '<span aria-hidden="true">↗</span>' +
+        '</a>'
+      : '';
 
     var chips = '';
     if (opts.chips && opts.chips.length) {
@@ -168,12 +246,13 @@
     return '' +
       '<article class="person" data-rv>' +
         '<div class="person-head">' +
-          '<div class="avatar">' + photo + '</div>' +
+          '<div class="' + avatarClass + '">' + photo + '</div>' +
           '<div><h3>' + esc(p.name) + '</h3><span>' + esc(opts.subtitle || '') + '</span></div>' +
         '</div>' +
         (p.bio ? '<p>' + esc(p.bio) + '</p>' : '') +
         chips +
         (dl ? '<div class="dl">' + dl + '</div>' : '') +
+        wa +
       '</article>';
   }
 
@@ -181,24 +260,46 @@
     var wrap = $('#specialistsGrid');
     if (!wrap) return;
     var limit = parseInt(wrap.getAttribute('data-limit') || '0', 10);
-    var list = (DATA.specialists || []).filter(isActive);
-    if (limit > 0) list = list.slice(0, limit);
+    var all = (DATA.specialists || []).filter(isActive);
+    var search = $('#specialistSearch');
+    var countEl = $('#specialistCount');
 
-    wrap.innerHTML = list.length
-      ? list.map(function (p) {
-          return personCard(p, {
-            subtitle: p.title,
-            chips: p.interests,
-            rows: [
-              ['المؤهلات', p.qualifications],
-              ['التدريبات', p.training],
-              ['الدور', p.role],
-              ['الدوائر', p.circles]
-            ]
-          });
-        }).join('')
-      : '<p class="empty">سيتم عرض الأخصائيات المشاركات قريبًا.</p>';
-    observeNew(wrap);
+    function hay(p) {
+      return [p.name, p.title, p.role]
+        .concat(p.interests || []).concat(p.circles || [])
+        .filter(Boolean).join(' ');
+    }
+
+    function draw() {
+      var q = search ? search.value.trim() : '';
+      var list = q ? all.filter(function (p) { return hay(p).indexOf(q) !== -1; }) : all;
+      if (limit > 0) list = list.slice(0, limit);
+
+      wrap.innerHTML = list.length
+        ? list.map(function (p) {
+            return personCard(p, {
+              subtitle: p.title,
+              chips: p.interests,
+              rows: [
+                ['المؤهلات', p.qualifications],
+                ['التدريبات', p.training],
+                ['الدور', p.role],
+                ['الدوائر', p.circles]
+              ]
+            });
+          }).join('')
+        : '<p class="empty">' + (q
+            ? 'لا توجد أخصائية مطابقة لبحثك.'
+            : 'سيتم عرض الأخصائيات المشاركات قريبًا.') + '</p>';
+
+      if (countEl) {
+        countEl.textContent = list.length ? 'عدد الأخصائيات: ' + list.length : '';
+      }
+      observeNew(wrap);
+    }
+
+    if (search) search.addEventListener('input', draw);
+    draw();
   }
 
   /* ---------- 4) فريق الإشراف والإدارة ---------- */
@@ -217,12 +318,20 @@
       });
       if (limit > 0) list = list.slice(0, limit);
 
+      // قسم بلا أعضاء يُخفى بالكامل بدل أن يظهر للزائرة فارغًا.
+      // يعود للظهور تلقائيًا بمجرد إضافة عضوة إلى هذا القسم.
+      var sec = wrap.closest ? wrap.closest('section') : null;
+      if (sec) sec.hidden = !list.length;
+
       wrap.innerHTML = list.length
         ? list.map(function (m) {
             return personCard(m, {
               subtitle: m.role,
               chips: m.duties,
-              rows: [['الصفة', m.titleText]]
+              rows: [
+                ['الصفة', m.titleText],
+                ['المؤهلات', m.qualifications]
+              ]
             });
           }).join('')
         : '<p class="empty">لا توجد بيانات معروضة في هذا القسم حاليًا.</p>';

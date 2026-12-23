@@ -1,0 +1,537 @@
+﻿<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>إدارة الدوائر | وَنَس</title>
+<link rel="icon" href="../../images/favicon-64.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/portal.css">
+<style>
+  .filters { display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; margin-bottom:18px }
+  .filters .field { margin:0 }
+  .filters .input, .filters select { min-width:150px }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr));
+           gap:13px; margin-bottom:22px }
+  .tile { background:var(--surface); border:1px solid var(--line); border-radius:13px; padding:15px }
+  .tile b { display:block; font-size:27px; color:var(--brown); line-height:1.3 }
+  .tile span { font-size:13px; color:var(--brown-3) }
+  .cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(330px,1fr)); gap:14px }
+  .cir { background:var(--surface); border:1px solid var(--line); border-radius:13px;
+         padding:16px; display:flex; flex-direction:column; gap:9px }
+  .cir > header { display:flex; gap:9px; align-items:baseline; flex-wrap:wrap }
+  .cir h3 { margin:0; font-size:15.5px; color:var(--brown) }
+  .cir .code { font-size:12px; color:var(--brown-3); font-family:monospace }
+  .cir dl { display:grid; grid-template-columns:auto 1fr; gap:4px 10px;
+            margin:0; font-size:13.5px }
+  .cir dt { color:var(--brown-3) }
+  .cir dd { margin:0; color:var(--brown-2) }
+  .cir footer { margin-top:auto; padding-top:10px; border-top:1px solid var(--line);
+                display:flex; gap:7px; flex-wrap:wrap }
+  .bar { height:7px; border-radius:99px; background:var(--bg-3); overflow:hidden }
+  .bar i { display:block; height:100%; background:var(--accent) }
+</style>
+</head>
+<body>
+
+<script type="module">
+import { sb } from '../../assets/supabase.js';
+import { requireSession, myDepartments } from '../../assets/auth.js';
+import {
+  renderShell, $, esc, fmtNum, timeAgo, loadingBlock, emptyBlock, errorBlock,
+  toast, confirmDialog, statusBadge, CIRCLE_STATUS, ICONS, can, profile,
+} from '../../assets/ui.js';
+
+await requireSession();
+const content = await renderShell('circles', 'إدارة الدوائر');
+
+const me = profile();
+const myDeptIds = new Set((myDepartments() ?? []).map((d) => d.id));
+const mayAddAnywhere = can('circles.manage_all');
+
+let departments = [];
+let team = [];
+let rows = [];
+
+const F = { department: '', status: '', search: '' };
+
+content.innerHTML = `
+  <div class="page-head">
+    <h2>إدارة الدوائر</h2>
+    <p>
+      دوائر الاستماع والدعم. عددها غير محدود ويُضاف منها ويُحذف من هنا بلا
+      أي تعديل في الكود. لا تظهر لكِ إلا الدوائر التي تملكين الاطّلاع عليها،
+      والتعديل مقصور على إدارتك.
+    </p>
+    <p class="small muted">
+      ${ICONS.lock} لا يُسجَّل في هذه الصفحة — ولا في النظام كله — أي اسم
+      مشاركة ولا تفاصيل جلسة ولا إفصاح نفسي. ما هنا تنظيمي بحت: موضوع
+      الدائرة، وموعدها، ومن تشرف عليها، وعدد جلساتها.
+    </p>
+  </div>
+  <div class="filters" id="filters"></div>
+  <div id="wrap">${loadingBlock()}</div>
+`;
+
+/* ------------------------------------------------------------------
+   المرشّحات
+   ------------------------------------------------------------------ */
+
+function renderFilters() {
+  const canAdd = mayAddAnywhere
+    || (can('circles.manage') && departments.some((d) => myDeptIds.has(d.id)));
+
+  $('#filters').innerHTML = `
+    <div class="field">
+      <label for="fDept">الإدارة</label>
+      <select class="input" id="fDept">
+        <option value="">كل ما يظهر لي</option>
+        ${departments.map((d) =>
+          `<option value="${d.id}"${F.department === d.id ? ' selected' : ''}>${esc(d.name_ar)}</option>`).join('')}
+      </select>
+    </div>
+    <div class="field">
+      <label for="fStatus">الحالة</label>
+      <select class="input" id="fStatus">
+        <option value="">كل الحالات</option>
+        ${Object.entries(CIRCLE_STATUS).map(([k, v]) =>
+          `<option value="${k}"${F.status === k ? ' selected' : ''}>${esc(v.label)}</option>`).join('')}
+      </select>
+    </div>
+    <div class="field">
+      <label for="fSearch">بحث</label>
+      <input class="input" type="search" id="fSearch" value="${esc(F.search)}" placeholder="الاسم أو الرمز…">
+    </div>
+    <div class="field" style="margin-inline-start:auto">
+      <label>&nbsp;</label>
+      <div style="display:flex; gap:8px">
+        ${canAdd ? `<button class="btn btn-primary" id="bNew">${ICONS.plus} دائرة جديدة</button>` : ''}
+        <button class="btn btn-ghost" id="bReset">تصفير</button>
+      </div>
+    </div>`;
+
+  const on = (sel, key) => {
+    const n = $(sel);
+    n.addEventListener('change', () => { F[key] = n.value; load(); });
+  };
+  on('#fDept', 'department');
+  on('#fStatus', 'status');
+
+  let t;
+  $('#fSearch').addEventListener('input', (e) => {
+    clearTimeout(t);
+    t = setTimeout(() => { F.search = e.target.value.trim(); load(); }, 300);
+  });
+  $('#bReset').addEventListener('click', () => {
+    Object.assign(F, { department: '', status: '', search: '' });
+    renderFilters(); load();
+  });
+  if (canAdd) $('#bNew').addEventListener('click', () => editCircle(null));
+}
+
+/* ------------------------------------------------------------------
+   القائمة
+   ------------------------------------------------------------------ */
+
+async function load() {
+  const wrap = $('#wrap');
+  wrap.innerHTML = loadingBlock();
+  const { data, error } = await sb.rpc('list_circles', {
+    p_department: F.department || null,
+    p_status:     F.status || null,
+    p_search:     F.search || null,
+  });
+  if (error) { wrap.innerHTML = errorBlock('تعذّر تحميل الدوائر', error.message); return; }
+  rows = data ?? [];
+  render();
+}
+
+/* اسم الإدارة يأتي من ضمّة تمرّ بسياسة departments_read، فإدارةٌ لا تقرأها
+   هي تعود باسم فارغ. وقول «بلا إدارة» حينئذ كذب: الدائرة لها إدارة تملكها
+   وتمنعها. فنفرّق بين الحالتين بوجود department_id نفسه. */
+function deptLabel(c) {
+  if (c.department) return esc(c.department);
+  if (c.department_id) return '<span class="muted">إدارة أخرى — خارج نطاق اطّلاعك</span>';
+  return '<span class="muted">بلا إدارة</span>';
+}
+
+function render() {
+  const wrap = $('#wrap');
+  if (!rows.length) {
+    wrap.innerHTML = emptyBlock('لا دوائر مطابقة', 'جرّبي تغيير المرشّحات.');
+    return;
+  }
+
+  const active = rows.filter((c) => c.status === 'active').length;
+  const paused = rows.filter((c) => c.status === 'paused').length;
+  const sessions = rows.reduce((s, c) => s + (Number(c.sessions_done) || 0), 0);
+  const mine = rows.filter((c) => c.is_supervisor).length;
+  const maxS = Math.max(1, ...rows.map((c) => Number(c.sessions_done) || 0));
+
+  wrap.innerHTML = `
+    <div class="tiles">
+      <div class="tile"><b>${fmtNum(rows.length)}</b><span>دائرة ظاهرة لكِ</span></div>
+      <div class="tile"><b>${fmtNum(active)}</b><span>نشطة</span></div>
+      <div class="tile"><b>${fmtNum(paused)}</b><span>متوقفة</span></div>
+      <div class="tile"><b>${fmtNum(sessions)}</b><span>جلسة منعقدة</span></div>
+      ${mine ? `<div class="tile"><b>${fmtNum(mine)}</b><span>أُشرف عليها</span></div>` : ''}
+    </div>
+
+    <div class="cards">
+      ${rows.map((c) => `
+        <article class="cir">
+          <header>
+            <h3>${esc(c.name_ar)}</h3>
+            <span class="code">${esc(c.code)}</span>
+            <span style="margin-inline-start:auto">${statusBadge(CIRCLE_STATUS, c.status)}</span>
+          </header>
+
+          ${c.description ? `<p class="small muted" style="margin:0">${esc(c.description)}</p>` : ''}
+
+          <dl>
+            <dt>الإدارة</dt>
+            <dd>${deptLabel(c)}</dd>
+            <dt>المشرفة</dt>
+            <dd>${esc(c.supervisor ?? '—')}${c.is_supervisor ? ' <span class="muted">(أنا)</span>' : ''}</dd>
+            ${c.topic ? `<dt>الموضوع</dt><dd>${esc(c.topic)}</dd>` : ''}
+            ${c.target_group ? `<dt>الفئة</dt><dd>${esc(c.target_group)}</dd>` : ''}
+            ${c.age_group ? `<dt>العمر</dt><dd>${esc(c.age_group)}</dd>` : ''}
+            ${c.meeting_time ? `<dt>الموعد</dt><dd>${esc(c.meeting_time)}</dd>` : ''}
+            ${Number(c.assistants)
+              ? `<dt>المساعِدات</dt><dd>${esc(c.assistant_names ?? '')}</dd>` : ''}
+          </dl>
+
+          <div>
+            <div class="small muted" style="margin-bottom:5px">
+              ${fmtNum(c.sessions_done)} جلسة · آخر تحديث ${timeAgo(c.updated_at)}
+            </div>
+            <div class="bar"><i style="width:${
+              Math.round(((Number(c.sessions_done) || 0) / maxS) * 100)}%"></i></div>
+          </div>
+
+          ${c.notes ? `<p class="small muted" style="margin:0">${esc(c.notes)}</p>` : ''}
+
+          <footer>
+            ${c.can_manage || c.is_supervisor || c.is_assistant
+              ? `<button class="btn btn-ghost btn-sm" data-prog="${c.id}">تسجيل جلسة</button>` : ''}
+            ${c.can_manage ? `
+              <button class="btn btn-ghost btn-sm" data-edit="${c.id}">${ICONS.edit} تعديل</button>
+              <button class="btn btn-ghost btn-sm" data-asst="${c.id}">المساعِدات</button>
+              <button class="icon-btn" data-del="${c.id}" aria-label="حذف الدائرة">${ICONS.trash}</button>`
+              : `<span class="small muted">${ICONS.lock} للعرض فقط</span>`}
+          </footer>
+        </article>`).join('')}
+    </div>`;
+
+  wrap.querySelectorAll('[data-prog]').forEach((b) => { b.onclick = () => progress(b.dataset.prog); });
+  wrap.querySelectorAll('[data-edit]').forEach((b) => { b.onclick = () => editCircle(b.dataset.edit); });
+  wrap.querySelectorAll('[data-asst]').forEach((b) => { b.onclick = () => assistants(b.dataset.asst); });
+  wrap.querySelectorAll('[data-del]').forEach((b) => { b.onclick = () => removeCircle(b.dataset.del); });
+}
+
+/* ------------------------------------------------------------------
+   تسجيل جلسة — باب المشرفة
+   ------------------------------------------------------------------ */
+
+function progress(id) {
+  const c = rows.find((x) => x.id === id);
+  const dlg = document.createElement('dialog');
+  dlg.className = 'modal';
+  dlg.innerHTML = `
+    <div class="m-head"><h3>تسجيل جلسة: ${esc(c.name_ar)}</h3>
+      <button class="icon-btn" id="pClose" aria-label="إغلاق">${ICONS.x}</button></div>
+    <div class="m-body">
+      <div id="pErr"></div>
+      <div class="field">
+        <label for="p_sessions">عدد الجلسات المنعقدة</label>
+        <input class="input" type="number" id="p_sessions" min="0" max="1000"
+               value="${Number(c.sessions_done) || 0}">
+      </div>
+      <div class="field">
+        <label for="p_note">ملاحظة تنظيمية</label>
+        <textarea class="input" id="p_note" rows="3"
+          placeholder="ترتيبات الموعد أو الحضور — بلا أسماء مشاركات">${esc(c.notes ?? '')}</textarea>
+      </div>
+      <p class="small muted" style="margin:0">
+        ${ICONS.lock} ملاحظة تنظيمية فقط. لا يُكتب هنا ما دار في الجلسة، ولا
+        أسماء، ولا أي إفصاح — فهذا النظام إداري لا علاجي.
+      </p>
+    </div>
+    <div class="m-foot">
+      <button class="btn btn-primary btn-sm" id="pSave">حفظ</button>
+      <button class="btn btn-ghost btn-sm" id="pCancel">إلغاء</button>
+    </div>`;
+  document.body.append(dlg);
+  dlg.showModal();
+
+  const close = () => { dlg.close(); dlg.remove(); };
+  dlg.querySelector('#pClose').onclick = close;
+  dlg.querySelector('#pCancel').onclick = close;
+
+  dlg.querySelector('#pSave').onclick = async () => {
+    const n = Number(dlg.querySelector('#p_sessions').value);
+    if (!Number.isInteger(n) || n < 0 || n > 1000) {
+      dlg.querySelector('#pErr').innerHTML = `<div class="alert err">عدد الجلسات غير مقبول.</div>`;
+      return;
+    }
+    const { error } = await sb.rpc('set_circle_progress', {
+      p_circle: id, p_sessions: n,
+      p_note: dlg.querySelector('#p_note').value.trim() || null,
+    });
+    if (error) {
+      dlg.querySelector('#pErr').innerHTML = `<div class="alert err">${esc(error.message)}</div>`;
+      return;
+    }
+    close();
+    toast('حُفظ.', 'ok');
+    await load();
+  };
+}
+
+/* ------------------------------------------------------------------
+   إضافة وتعديل
+   ------------------------------------------------------------------ */
+
+function editCircle(id) {
+  const c = id ? rows.find((x) => x.id === id) : null;
+
+  // الإدارات التي تستطيع الكتابة فيها فعلًا — لا نَعِد بما ترفضه القاعدة
+  const opts = mayAddAnywhere ? departments : departments.filter((d) => myDeptIds.has(d.id));
+
+  const dlg = document.createElement('dialog');
+  dlg.className = 'modal wide';
+  dlg.innerHTML = `
+    <div class="m-head"><h3>${c ? 'تعديل الدائرة' : 'دائرة جديدة'}</h3>
+      <button class="icon-btn" id="cClose" aria-label="إغلاق">${ICONS.x}</button></div>
+    <div class="m-body">
+      <div id="cErr"></div>
+      <div class="grid-2">
+        <div class="field">
+          <label for="c_code">الرمز *</label>
+          <input class="input" id="c_code" maxlength="30" value="${esc(c?.code ?? '')}"
+                 placeholder="C-01">
+        </div>
+        <div class="field">
+          <label for="c_name">اسم الدائرة *</label>
+          <input class="input" id="c_name" maxlength="150" value="${esc(c?.name_ar ?? '')}">
+        </div>
+        <div class="field">
+          <label for="c_dept">الإدارة ${mayAddAnywhere ? '' : '*'}</label>
+          <select class="input" id="c_dept">
+            ${mayAddAnywhere ? '<option value="">— بلا إدارة —</option>' : ''}
+            ${opts.map((d) => `<option value="${d.id}"${
+              c?.department_id === d.id ? ' selected' : ''}>${esc(d.name_ar)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field">
+          <label for="c_sup">المشرفة</label>
+          <select class="input" id="c_sup">
+            <option value="">— بلا مشرفة —</option>
+            ${team.map((p) => `<option value="${p.id}"${
+              c?.supervisor_id === p.id ? ' selected' : ''}>${esc(p.full_name)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field">
+          <label for="c_status">الحالة</label>
+          <select class="input" id="c_status">
+            ${Object.entries(CIRCLE_STATUS).map(([k, v]) => `<option value="${k}"${
+              (c?.status ?? 'active') === k ? ' selected' : ''}>${esc(v.label)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field">
+          <label for="c_time">موعد اللقاء</label>
+          <input class="input" id="c_time" maxlength="80" value="${esc(c?.meeting_time ?? '')}"
+                 placeholder="الأحد ٨م">
+        </div>
+        <div class="field">
+          <label for="c_topic">الموضوع</label>
+          <input class="input" id="c_topic" maxlength="150" value="${esc(c?.topic ?? '')}">
+        </div>
+        <div class="field">
+          <label for="c_target">الفئة المستهدفة</label>
+          <input class="input" id="c_target" maxlength="120" value="${esc(c?.target_group ?? '')}">
+        </div>
+        <div class="field">
+          <label for="c_age">الفئة العمرية</label>
+          <input class="input" id="c_age" maxlength="60" value="${esc(c?.age_group ?? '')}">
+        </div>
+      </div>
+      <div class="field">
+        <label for="c_desc">وصف الدائرة</label>
+        <textarea class="input" id="c_desc" rows="2">${esc(c?.description ?? '')}</textarea>
+      </div>
+      <p class="small muted" style="margin:0">
+        ${ICONS.lock} أوصاف تنظيمية فقط: الموضوع والفئة والموعد. لا أسماء
+        مشاركات ولا أي تفاصيل خاصة بهن.
+      </p>
+    </div>
+    <div class="m-foot">
+      <button class="btn btn-primary" id="cSave">${c ? 'حفظ' : 'إنشاء'}</button>
+      <button class="btn btn-ghost" id="cCancel">إلغاء</button>
+    </div>`;
+  document.body.append(dlg);
+  dlg.showModal();
+  dlg.querySelector('#c_code').focus();
+
+  const close = () => { dlg.close(); dlg.remove(); };
+  const fail = (m) => { dlg.querySelector('#cErr').innerHTML = `<div class="alert err">${esc(m)}</div>`; };
+  dlg.querySelector('#cClose').onclick = close;
+  dlg.querySelector('#cCancel').onclick = close;
+
+  dlg.querySelector('#cSave').onclick = async () => {
+    const q = (s) => dlg.querySelector(s).value.trim();
+    const code = q('#c_code');
+    const name = q('#c_name');
+    if (!code) { fail('الرمز مطلوب.'); return; }
+    if (!name) { fail('اسم الدائرة مطلوب.'); return; }
+
+    const patch = {
+      code, name_ar: name,
+      department_id: dlg.querySelector('#c_dept').value || null,
+      supervisor_id: dlg.querySelector('#c_sup').value || null,
+      status:        dlg.querySelector('#c_status').value,
+      meeting_time:  q('#c_time') || null,
+      topic:         q('#c_topic') || null,
+      target_group:  q('#c_target') || null,
+      age_group:     q('#c_age') || null,
+      description:   q('#c_desc') || null,
+    };
+
+    const { error } = c
+      ? await sb.from('circles').update(patch).eq('id', c.id)
+      : await sb.from('circles').insert(patch);
+
+    if (error) {
+      fail(error.code === '23505' ? 'الرمز مستعمل في دائرة أخرى.' : error.message);
+      return;
+    }
+    close();
+    toast(c ? 'حُفظت التعديلات.' : 'أُنشئت الدائرة.', 'ok');
+    await load();
+  };
+}
+
+async function removeCircle(id) {
+  const c = rows.find((x) => x.id === id);
+  const ok = await confirmDialog('حذف الدائرة',
+    `سَتُحذف «${c.name_ar}» ومعها ارتباطات مساعِداتها. `
+    + 'التقارير المرتبطة بها تبقى، ويصبح حقل الدائرة فيها فارغًا.', true);
+  if (!ok) return;
+
+  const { error, count } = await sb.from('circles')
+    .delete({ count: 'exact' }).eq('id', id);
+  if (error) { toast(error.message, 'error'); return; }
+
+  // RLS تمنع بإخفاء الصفوف لا برفع خطأ: صفر صفوف تعني رفضًا لا نجاحًا
+  if (!count) { toast('لم تُحذف — الدائرة خارج نطاق صلاحيتك.', 'error'); return; }
+
+  toast('حُذفت الدائرة.', 'ok');
+  await load();
+}
+
+/* ------------------------------------------------------------------
+   المساعِدات
+   ------------------------------------------------------------------ */
+
+async function assistants(id) {
+  const c = rows.find((x) => x.id === id);
+  const dlg = document.createElement('dialog');
+  dlg.className = 'modal';
+  dlg.innerHTML = `
+    <div class="m-head"><h3>مساعِدات: ${esc(c.name_ar)}</h3>
+      <button class="icon-btn" id="aClose" aria-label="إغلاق">${ICONS.x}</button></div>
+    <div class="m-body">
+      <div id="aErr"></div>
+      <div id="aList">${loadingBlock()}</div>
+      <div class="grid-2" style="margin-top:14px">
+        <div class="field">
+          <label for="a_user">إضافة عضوة</label>
+          <select class="input" id="a_user">
+            ${team.map((p) => `<option value="${p.id}">${esc(p.full_name)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field">
+          <label for="a_role">الدور في الدائرة</label>
+          <input class="input" id="a_role" maxlength="60" placeholder="مساعِدة، مُيسِّرة…">
+        </div>
+      </div>
+      <button class="btn btn-ghost btn-sm" id="aAdd">${ICONS.plus} إضافة</button>
+    </div>
+    <div class="m-foot"><button class="btn btn-ghost btn-sm" id="aDone">إغلاق</button></div>`;
+  document.body.append(dlg);
+  dlg.showModal();
+
+  const close = async () => { dlg.close(); dlg.remove(); await load(); };
+  dlg.querySelector('#aClose').onclick = close;
+  dlg.querySelector('#aDone').onclick = close;
+  const fail = (m) => { dlg.querySelector('#aErr').innerHTML = `<div class="alert err">${esc(m)}</div>`; };
+
+  const refresh = async () => {
+    const { data, error } = await sb.from('circle_assistants')
+      .select('user_id, role_ar, member:profiles(full_name)')
+      .eq('circle_id', id);
+    const box = dlg.querySelector('#aList');
+    if (error) { box.innerHTML = errorBlock('تعذّر التحميل', error.message); return; }
+    box.innerHTML = data?.length
+      ? data.map((a) => `
+          <div class="vrow" style="display:flex; align-items:center; gap:10px;
+               padding:8px 0; border-bottom:1px solid var(--line)">
+            <div style="flex:1">
+              <div>${esc(a.member?.full_name ?? '—')}</div>
+              ${a.role_ar ? `<div class="small muted">${esc(a.role_ar)}</div>` : ''}
+            </div>
+            <button class="icon-btn" data-rm="${a.user_id}" aria-label="إزالة">${ICONS.trash}</button>
+          </div>`).join('')
+      : `<p class="muted small" style="margin:0">لا مساعِدات بعد.</p>`;
+
+    box.querySelectorAll('[data-rm]').forEach((b) => {
+      b.onclick = async () => {
+        const { error: e, count } = await sb.from('circle_assistants')
+          .delete({ count: 'exact' }).eq('circle_id', id).eq('user_id', b.dataset.rm);
+        if (e) { fail(e.message); return; }
+        if (!count) { fail('لم تُزَل — خارج نطاق صلاحيتك.'); return; }
+        await refresh();
+      };
+    });
+  };
+
+  dlg.querySelector('#aAdd').onclick = async () => {
+    const { error } = await sb.from('circle_assistants').insert({
+      circle_id: id,
+      user_id: dlg.querySelector('#a_user').value,
+      role_ar: dlg.querySelector('#a_role').value.trim() || null,
+    });
+    if (error) {
+      fail(error.code === '23505' ? 'العضوة مضافة بالفعل.' : error.message);
+      return;
+    }
+    dlg.querySelector('#a_role').value = '';
+    dlg.querySelector('#aErr').innerHTML = '';
+    await refresh();
+  };
+
+  await refresh();
+}
+
+/* ------------------------------------------------------------------
+   الإقلاع — في آخر الوحدة: const لا يُرفَع كما تُرفَع الدوال
+   ------------------------------------------------------------------ */
+
+const [d, p] = await Promise.all([
+  sb.from('departments').select('id,name_ar').eq('is_active', true).order('sort_order'),
+  sb.from('profiles').select('id,full_name').eq('is_active', true).order('full_name'),
+]);
+if (d.error) {
+  $('#wrap').innerHTML = errorBlock('تعذّر تحميل الإدارات', d.error.message);
+} else {
+  departments = d.data ?? [];
+  team = p.error ? [] : (p.data ?? []);
+  renderFilters();
+  await load();
+}
+</script>
+
+</body>
+</html>

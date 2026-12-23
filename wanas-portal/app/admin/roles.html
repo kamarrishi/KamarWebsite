@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>الأدوار والصلاحيات | وَنَس</title>
+<link rel="icon" href="../../images/favicon-64.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/portal.css">
+<style>
+  .perm-table{width:100%;border-collapse:collapse;font-size:13px}
+  .perm-table th{
+    position:sticky;top:0;z-index:2;background:var(--surface-2);
+    padding:10px 8px;font-size:11.5px;font-weight:700;color:var(--brown-3);
+    border-bottom:1px solid var(--line);
+  }
+  .perm-table th.rolecol{writing-mode:vertical-rl;transform:rotate(180deg);height:118px;white-space:nowrap}
+  .perm-table td{padding:8px;border-bottom:1px solid var(--line)}
+  .perm-table td.permname{min-width:230px}
+  .perm-table td.cell{text-align:center;width:52px}
+  .perm-table tr.cat td{
+    background:var(--bg-2);font-weight:700;font-size:12px;color:var(--brown-2);
+    padding:7px 10px;
+  }
+  .perm-table input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent);cursor:pointer}
+  .perm-table input:disabled{cursor:not-allowed;opacity:.45}
+  .perm-table tbody tr:hover td:not(.cell){background:var(--surface-2)}
+</style>
+</head>
+<body>
+
+<script type="module">
+import { sb } from '../../assets/supabase.js';
+import { requireSession, profile, can } from '../../assets/auth.js';
+import {
+  renderShell, $, $$, esc, loadingBlock, emptyBlock, errorBlock,
+  modal, confirmDialog, toast, ICONS,
+} from '../../assets/ui.js';
+
+await requireSession();
+const content = await renderShell('roles', 'الأدوار والصلاحيات');
+const me = profile();
+
+if (!can('roles.manage')) {
+  content.innerHTML = `
+    <div class="alert warn">
+      <b>لا تملكين صلاحية إدارة الأدوار</b>
+      حتى لو فُتحت هذه الصفحة، فسياسات قاعدة البيانات ترفض أي تعديل منها.
+    </div>`;
+  throw new Error('no-permission');
+}
+
+let roles = [], perms = [], grants = new Set();
+let dirty = new Map();   // "roleId|permKey" → true/false
+
+content.innerHTML = `
+  <div class="page-head">
+    <h2>مصفوفة الصلاحيات</h2>
+    <p>
+      الأدوار ليست ثابتة في الكود. كل مربع هنا يُغيّر ما تقدر عليه عضوات هذا
+      الدور فعليًا، لأن سياسات قاعدة البيانات تسأل عن مفتاح الصلاحية لا عن اسم الدور.
+    </p>
+  </div>
+
+  <div class="card" style="margin-bottom:18px">
+    <div class="card-body" style="padding:12px 16px">
+      <div class="row wrap">
+        <button class="btn btn-primary" id="saveBtn" disabled>حفظ التعديلات</button>
+        <button class="btn btn-ghost" id="resetBtn" disabled>تراجع</button>
+        <span class="small muted" id="dirtyNote"></span>
+        <div class="spacer" style="flex:1"></div>
+        <button class="btn btn-soft" id="addRoleBtn">${ICONS.plus} دور جديد</button>
+        <a class="btn btn-ghost" href="users.html">إدارة الحسابات</a>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <h3>الأدوار × الصلاحيات</h3>
+      <div class="spacer"></div>
+      <span class="small muted">المؤسسة تملك كل الصلاحيات ولا يمكن سحبها منها.</span>
+    </div>
+    <div class="card-body flush">
+      <div class="table-wrap" id="matrix" style="max-height:70vh;overflow:auto">
+        ${loadingBlock()}
+      </div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:18px">
+    <div class="card-head"><h3>استثناءات فردية</h3></div>
+    <div class="card-body">
+      <p class="small muted" style="margin-bottom:14px;line-height:2">
+        استثناء فردي يغلب الدور — منحًا أو منعًا. يُستخدم حين تحتاج عضوة بعينها
+        صلاحية إضافية بلا تغيير دورها، أو حين يُسحب منها شيء يملكه دورها.
+      </p>
+      <div id="overrides">${loadingBlock()}</div>
+    </div>
+  </div>
+`;
+
+/* ---------------- التحميل ---------------- */
+
+async function load() {
+  const [r, p, rp] = await Promise.all([
+    sb.from('roles').select('id,key,name_ar,description,rank,is_system').order('rank'),
+    sb.from('permissions').select('key,name_ar,category,description'),
+    sb.from('role_permissions').select('role_id,permission_key'),
+  ]);
+  if (r.error) throw r.error;
+  if (p.error) throw p.error;
+  if (rp.error) throw rp.error;
+
+  roles = r.data;
+  perms = p.data;
+  grants = new Set(rp.data.map((x) => `${x.role_id}|${x.permission_key}`));
+  renderMatrix();
+}
+
+function renderMatrix() {
+  const byCat = new Map();
+  for (const p of perms) {
+    if (!byCat.has(p.category)) byCat.set(p.category, []);
+    byCat.get(p.category).push(p);
+  }
+
+  const head = `
+    <tr>
+      <th style="text-align:start;min-width:230px">الصلاحية</th>
+      ${roles.map((r) => `<th class="rolecol">${esc(r.name_ar)}</th>`).join('')}
+    </tr>`;
+
+  let body = '';
+  for (const [cat, list] of byCat) {
+    body += `<tr class="cat"><td colspan="${roles.length + 1}">${esc(cat)}</td></tr>`;
+    for (const p of list) {
+      body += `<tr>
+        <td class="permname">
+          <b>${esc(p.name_ar)}</b>
+          <div class="small muted" dir="ltr" style="text-align:start;font-family:monospace;font-size:11px">
+            ${esc(p.key)}
+          </div>
+          ${p.description ? `<div class="small muted">${esc(p.description)}</div>` : ''}
+        </td>
+        ${roles.map((r) => {
+          const id = `${r.id}|${p.key}`;
+          const on = dirty.has(id) ? dirty.get(id) : grants.has(id);
+          const locked = r.key === 'founder';
+          return `<td class="cell">
+            <input type="checkbox" data-id="${esc(id)}" ${on || locked ? 'checked' : ''}
+                   ${locked ? 'disabled' : ''}
+                   aria-label="${esc(r.name_ar)} — ${esc(p.name_ar)}">
+          </td>`;
+        }).join('')}
+      </tr>`;
+    }
+  }
+
+  $('#matrix').innerHTML = `<table class="perm-table"><thead>${head}</thead><tbody>${body}</tbody></table>`;
+}
+
+$('#matrix').addEventListener('change', (e) => {
+  const box = e.target.closest('input[type=checkbox]');
+  if (!box) return;
+  const id = box.dataset.id;
+  const original = grants.has(id);
+
+  if (box.checked === original) dirty.delete(id);
+  else dirty.set(id, box.checked);
+
+  updateDirtyUI();
+});
+
+function updateDirtyUI() {
+  const n = dirty.size;
+  $('#saveBtn').disabled = n === 0;
+  $('#resetBtn').disabled = n === 0;
+  $('#dirtyNote').textContent = n ? `${n} تعديل غير محفوظ` : '';
+}
+
+$('#resetBtn').addEventListener('click', () => {
+  dirty.clear();
+  renderMatrix();
+  updateDirtyUI();
+});
+
+$('#saveBtn').addEventListener('click', async () => {
+  const toAdd = [], toRemove = [];
+  for (const [id, on] of dirty) {
+    const [role_id, permission_key] = id.split('|');
+    (on ? toAdd : toRemove).push({ role_id, permission_key });
+  }
+
+  const ok = await confirmDialog(
+    'حفظ تعديل الصلاحيات',
+    `سيُمنح ${toAdd.length} ومُنع ${toRemove.length}. يسري التغيير فورًا على `
+    + `كل عضوات الأدوار المعنية، وتُسجَّل العملية في سجل العمليات.`,
+  );
+  if (!ok) return;
+
+  const btn = $('#saveBtn');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> جارٍ الحفظ…';
+
+  try {
+    if (toAdd.length) {
+      const { error } = await sb.from('role_permissions').upsert(toAdd, {
+        onConflict: 'role_id,permission_key', ignoreDuplicates: true,
+      });
+      if (error) throw error;
+    }
+    for (const r of toRemove) {
+      const { error } = await sb.from('role_permissions')
+        .delete()
+        .eq('role_id', r.role_id)
+        .eq('permission_key', r.permission_key);
+      if (error) throw error;
+    }
+
+    dirty.clear();
+    await load();
+    updateDirtyUI();
+    toast('حُفظت الصلاحيات.', 'ok');
+  } catch (err) {
+    toast(err.message, 'err');
+  } finally {
+    btn.textContent = 'حفظ التعديلات';
+    updateDirtyUI();
+  }
+});
+
+/* ---------------- دور جديد ---------------- */
+
+$('#addRoleBtn').addEventListener('click', () => {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'modal';
+  dlg.innerHTML = `
+    <div class="m-head"><h3>إضافة دور جديد</h3>
+      <button class="icon-btn" id="rClose" aria-label="إغلاق">${ICONS.x}</button></div>
+    <div class="m-body">
+      <div id="rErr"></div>
+      <div class="field">
+        <label for="r_name">اسم الدور *</label>
+        <input class="input" id="r_name" placeholder="مثال: مسؤولة الفعاليات">
+      </div>
+      <div class="field">
+        <label for="r_key">المفتاح البرمجي *</label>
+        <input class="input" id="r_key" dir="ltr" style="text-align:start" placeholder="events_officer">
+        <span class="hint">حروف إنجليزية صغيرة وشرطة سفلية فقط. لا يتغيّر بعد الإنشاء.</span>
+      </div>
+      <div class="field">
+        <label for="r_desc">الوصف</label>
+        <input class="input" id="r_desc">
+      </div>
+      <div class="field">
+        <label for="r_rank">الترتيب</label>
+        <input class="input" id="r_rank" type="number" value="40" min="1" max="999">
+        <span class="hint">الأصغر = الأعلى سلطة. المؤسسة 1، عضوة الفريق 50.</span>
+      </div>
+      <p class="small muted">يُنشأ الدور بلا صلاحيات، ثم تُحدَّد من المصفوفة أعلاه.</p>
+    </div>
+    <div class="m-foot">
+      <button class="btn btn-primary" id="rSave">إنشاء</button>
+      <button class="btn btn-ghost" id="rCancel">إلغاء</button>
+    </div>`;
+  document.body.append(dlg);
+  dlg.showModal();
+
+  const close = () => { dlg.close(); dlg.remove(); };
+  dlg.querySelector('#rClose').onclick = close;
+  dlg.querySelector('#rCancel').onclick = close;
+
+  dlg.querySelector('#rSave').onclick = async () => {
+    const name = dlg.querySelector('#r_name').value.trim();
+    const key  = dlg.querySelector('#r_key').value.trim();
+    const err  = dlg.querySelector('#rErr');
+
+    if (!name) { err.innerHTML = `<div class="alert err">اسم الدور مطلوب.</div>`; return; }
+    if (!/^[a-z][a-z0-9_]{2,30}$/.test(key)) {
+      err.innerHTML = `<div class="alert err">المفتاح يبدأ بحرف إنجليزي صغير، ويتكوّن من حروف صغيرة وأرقام وشرطة سفلية.</div>`;
+      return;
+    }
+
+    const { error } = await sb.from('roles').insert({
+      key,
+      name_ar: name,
+      description: dlg.querySelector('#r_desc').value.trim() || null,
+      rank: Number(dlg.querySelector('#r_rank').value) || 100,
+    });
+    if (error) {
+      err.innerHTML = `<div class="alert err">${esc(
+        /duplicate/i.test(error.message) ? 'هذا المفتاح مستخدم بالفعل.' : error.message
+      )}</div>`;
+      return;
+    }
+
+    close();
+    toast('أُنشئ الدور. حدّدي صلاحياته من المصفوفة.', 'ok');
+    dirty.clear();
+    await load();
+    updateDirtyUI();
+  };
+});
+
+/* ---------------- الاستثناءات الفردية ---------------- */
+
+async function loadOverrides() {
+  const box = $('#overrides');
+  const { data, error } = await sb
+    .from('user_permissions')
+    .select('user_id,permission_key,granted,note,created_at,profiles!user_permissions_user_id_fkey(full_name,email)')
+    .order('created_at', { ascending: false });
+
+  if (error) { box.innerHTML = errorBlock(error); return; }
+
+  const addBtn = `<button class="btn btn-soft btn-sm" id="addOverride">${ICONS.plus} استثناء جديد</button>`;
+
+  if (!data.length) {
+    box.innerHTML = `
+      <div class="empty" style="padding:28px">
+        <b>لا استثناءات حالية</b>
+        <p>كل عضوة تعمل بصلاحيات دورها فقط.</p>
+      </div>
+      <div class="row">${addBtn}</div>`;
+  } else {
+    box.innerHTML = `
+      <div class="table-wrap"><table class="tbl">
+        <thead><tr>
+          <th>العضوة</th><th>الصلاحية</th><th>النوع</th><th>الملاحظة</th><th></th>
+        </tr></thead>
+        <tbody>${data.map((o) => {
+          const p = perms.find((x) => x.key === o.permission_key);
+          return `<tr data-user="${esc(o.user_id)}" data-perm="${esc(o.permission_key)}">
+            <td>
+              <b>${esc(o.profiles?.full_name ?? '—')}</b>
+              <div class="small muted" dir="ltr" style="text-align:start">${esc(o.profiles?.email ?? '')}</div>
+            </td>
+            <td>${esc(p?.name_ar ?? o.permission_key)}</td>
+            <td>${o.granted
+              ? '<span class="badge ok">مُنحت</span>'
+              : '<span class="badge danger">مُنعت</span>'}</td>
+            <td class="small muted">${esc(o.note ?? '—')}</td>
+            <td><div class="actions">
+              <button class="btn btn-ghost btn-sm" data-act="del" title="حذف">${ICONS.trash}</button>
+            </div></td>
+          </tr>`;
+        }).join('')}</tbody>
+      </table></div>
+      <div class="row" style="margin-top:14px">${addBtn}</div>`;
+  }
+
+  $('#addOverride')?.addEventListener('click', openOverrideDialog);
+}
+
+// مستمع واحد مفوَّض، يُركَّب مرة واحدة ولا يُعاد تركيبه مع كل تحديث
+$('#overrides').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-act="del"]');
+  if (!b) return;
+  const tr = b.closest('tr');
+  const ok = await confirmDialog('حذف الاستثناء',
+    'ستعود العضوة إلى صلاحيات دورها الافتراضية.', true);
+  if (!ok) return;
+
+  const { error } = await sb.from('user_permissions').delete()
+    .eq('user_id', tr.dataset.user)
+    .eq('permission_key', tr.dataset.perm);
+  if (error) { toast(error.message, 'err'); return; }
+
+  toast('حُذف الاستثناء.', 'ok');
+  loadOverrides();
+});
+
+async function openOverrideDialog() {
+  const { data: users, error } = await sb
+    .from('profiles').select('id,full_name,email').eq('is_active', true).order('full_name');
+  if (error) { toast(error.message, 'err'); return; }
+
+  const dlg = document.createElement('dialog');
+  dlg.className = 'modal';
+  dlg.innerHTML = `
+    <div class="m-head"><h3>استثناء فردي</h3>
+      <button class="icon-btn" id="oClose" aria-label="إغلاق">${ICONS.x}</button></div>
+    <div class="m-body">
+      <div id="oErr"></div>
+      <div class="field">
+        <label for="o_user">العضوة *</label>
+        <div class="select-wrap"><select class="select" id="o_user">
+          ${users.map((u) => `<option value="${esc(u.id)}">${esc(u.full_name)}</option>`).join('')}
+        </select></div>
+      </div>
+      <div class="field">
+        <label for="o_perm">الصلاحية *</label>
+        <div class="select-wrap"><select class="select" id="o_perm">
+          ${perms.map((p) => `<option value="${esc(p.key)}">${esc(p.category)} — ${esc(p.name_ar)}</option>`).join('')}
+        </select></div>
+      </div>
+      <div class="field">
+        <label for="o_type">النوع *</label>
+        <div class="select-wrap"><select class="select" id="o_type">
+          <option value="true">منح الصلاحية</option>
+          <option value="false">منع الصلاحية</option>
+        </select></div>
+      </div>
+      <div class="field">
+        <label for="o_note">سبب الاستثناء</label>
+        <input class="input" id="o_note" placeholder="يُسجَّل للمراجعة لاحقًا">
+      </div>
+    </div>
+    <div class="m-foot">
+      <button class="btn btn-primary" id="oSave">حفظ</button>
+      <button class="btn btn-ghost" id="oCancel">إلغاء</button>
+    </div>`;
+  document.body.append(dlg);
+  dlg.showModal();
+
+  const close = () => { dlg.close(); dlg.remove(); };
+  dlg.querySelector('#oClose').onclick = close;
+  dlg.querySelector('#oCancel').onclick = close;
+
+  dlg.querySelector('#oSave').onclick = async () => {
+    const payload = {
+      user_id: dlg.querySelector('#o_user').value,
+      permission_key: dlg.querySelector('#o_perm').value,
+      granted: dlg.querySelector('#o_type').value === 'true',
+      note: dlg.querySelector('#o_note').value.trim() || null,
+      granted_by: me.id,
+    };
+    const { error } = await sb.from('user_permissions')
+      .upsert(payload, { onConflict: 'user_id,permission_key' });
+    if (error) {
+      dlg.querySelector('#oErr').innerHTML = `<div class="alert err">${esc(error.message)}</div>`;
+      return;
+    }
+    close();
+    toast('حُفظ الاستثناء.', 'ok');
+    loadOverrides();
+  };
+}
+
+/* ---------------- البدء ---------------- */
+
+try {
+  await load();
+  await loadOverrides();
+} catch (err) {
+  $('#matrix').innerHTML = errorBlock(err);
+}
+</script>
+
+</body>
+</html>

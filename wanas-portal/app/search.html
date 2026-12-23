@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>البحث الشامل | وَنَس</title>
+<link rel="icon" href="../images/favicon-64.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/portal.css">
+<style>
+  .sbox { display:flex; gap:10px; margin-bottom:16px; flex-wrap:wrap }
+  .sbox .input { flex:1; min-width:240px; font-size:15.5px; padding:11px 14px }
+  .kinds { display:flex; gap:7px; flex-wrap:wrap; margin-bottom:18px }
+  .kchip { background:var(--surface); border:1px solid var(--line);
+           border-radius:99px; padding:5px 13px; font-size:12.5px;
+           color:var(--brown-2); cursor:pointer; font-family:inherit }
+  .kchip.on { background:var(--brown); border-color:var(--brown); color:#fdfaf6 }
+  .kchip b { font-weight:600 }
+  .res { background:var(--surface); border:1px solid var(--line);
+         border-radius:12px; padding:13px 16px; margin-bottom:10px;
+         display:block; text-decoration:none; color:inherit }
+  .res:hover { border-color:var(--accent) }
+  .res .top { display:flex; gap:9px; align-items:baseline; flex-wrap:wrap }
+  .res h3 { margin:0; font-size:15px; color:var(--brown); font-weight:600 }
+  .res .sn { margin:6px 0 0; font-size:13px; color:var(--brown-2);
+             line-height:1.8 }
+  .res .ft { margin:7px 0 0; font-size:11.5px; color:var(--brown-3) }
+  mark { background:#e2d2bd; color:var(--brown); border-radius:3px;
+         padding:0 2px }
+  .scope { background:var(--bg-2); border:1px solid var(--line);
+           border-radius:11px; padding:12px 15px; font-size:12.5px;
+           color:var(--brown-2); line-height:1.9; margin-bottom:20px }
+</style>
+</head>
+<body>
+
+<script type="module">
+import { sb } from '../assets/supabase.js';
+import { requireSession } from '../assets/auth.js';
+import {
+  renderShell, $, $$, esc, timeAgo, loadingBlock, emptyBlock,
+  errorBlock, ICONS,
+} from '../assets/ui.js';
+// ROOT من auth.js لا من ui.js — وهذا سبق أن كسر صفحة الإشعارات.
+import { ROOT } from '../assets/auth.js';
+
+await requireSession();
+const content = await renderShell('search', 'البحث الشامل');
+
+const KIND = {
+  report: 'تقرير', file: 'ملف', folder: 'مجلد', circle: 'دائرة',
+  task: 'مهمة', announcement: 'تعميم', meeting: 'اجتماع',
+  schedule: 'خطة', person: 'عضوة', department: 'إدارة',
+};
+const kindAr = (k) => KIND[k] ?? k;
+
+let rows = [];
+let filter = null;
+let term = '';
+
+content.innerHTML = `
+  <div class="page-head">
+    <h2>البحث الشامل</h2>
+  </div>
+
+  <div class="sbox">
+    <input class="input" id="q" type="search" autofocus
+           placeholder="ابحثي في التقارير والملفات والدوائر والمهام والتعاميم والاجتماعات…">
+  </div>
+
+  <div class="scope">
+    <strong>${ICONS.lock} البحث لا يتجاوز نطاقك.</strong>
+    كل نتيجةٍ هنا تُقرأ من جدولها الأصلي بسياسته هو — لا من فهرسٍ جانبي
+    ولا بصلاحيةٍ موسَّعة. فما لا يُفتح لكِ في صفحته لا يظهر عنوانُه هنا،
+    ولا حتى أنه موجود. ولو فُتح هذا الباب بصلاحيةٍ عامة لصار كلمةٌ في
+    هذا المربّع تلتفُّ على كل ما بُني في سبع مراحل.
+  </div>
+
+  <div id="kinds"></div>
+  <div id="wrap"></div>
+`;
+
+/* ------------------------------------------------------------------ */
+
+function hl(text, q) {
+  const s = esc(text ?? '');
+  if (!q || q.length < 2) return s;
+  // نُبرز المطابقة. والنصُّ مهروبٌ سلفًا، والنمطُ مهروبٌ من محارف
+  // التعبير النمطي — وإلا صار بحثٌ عن «(» خطأً في الصفحة.
+  const pat = esc(q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  try {
+    return s.replace(new RegExp(pat, 'gi'), (m) => `<mark>${m}</mark>`);
+  } catch { return s; }
+}
+
+function renderKinds() {
+  if (!rows.length) { $('#kinds').innerHTML = ''; return; }
+  const counts = rows.reduce((a, r) => (a[r.kind] = (a[r.kind] || 0) + 1, a), {});
+  $('#kinds').innerHTML = `
+    <div class="kinds">
+      <button class="kchip${filter === null ? ' on' : ''}" data-k="">
+        الكل <b>${rows.length}</b>
+      </button>
+      ${Object.entries(counts).map(([k, n]) => `
+        <button class="kchip${filter === k ? ' on' : ''}" data-k="${esc(k)}">
+          ${esc(kindAr(k))} <b>${n}</b>
+        </button>`).join('')}
+    </div>`;
+  $$('#kinds .kchip').forEach((b) => {
+    b.addEventListener('click', () => {
+      filter = b.dataset.k || null;
+      renderKinds(); renderList();
+    });
+  });
+}
+
+function renderList() {
+  const shown = filter ? rows.filter((r) => r.kind === filter) : rows;
+  if (!shown.length) { $('#wrap').innerHTML = ''; return; }
+
+  $('#wrap').innerHTML = shown.map((r) => {
+    // الروابطُ من القاعدة تبدأ بـ `/app/…`. و ROOT جذرُ البوابة: فارغٌ
+    // في جذر الموقع، و`/portal` مثلًا في مجلدٍ فرعي. فالضمُّ مباشرةً
+    // مع إبقاء الشرطة — فهي التي تجعل الرابط مطلقًا. وحذفُها يجعله
+    // نسبيًّا فيُقرأ من الصفحة الحالية: `/app/search.html` + `app/tasks/`
+    // = `/app/app/tasks/`.
+    const href = `${ROOT}${String(r.link ?? '')}`;
+    return `
+      <a class="res" href="${esc(href)}">
+        <div class="top">
+          <span class="badge">${esc(kindAr(r.kind))}</span>
+          <h3>${hl(r.title, term)}</h3>
+        </div>
+        ${r.snippet ? `<p class="sn">${hl(r.snippet, term)}…</p>` : ''}
+        <p class="ft">
+          ${esc(r.meta ?? '')}${r.at ? ' · ' + esc(timeAgo(r.at)) : ''}
+        </p>
+      </a>`;
+  }).join('');
+}
+
+async function run(q) {
+  term = q;
+  if (q.length < 2) {
+    rows = []; filter = null;
+    $('#kinds').innerHTML = '';
+    $('#wrap').innerHTML = q.length === 0 ? '' : `
+      <p class="muted small">حرفان على الأقل.</p>`;
+    return;
+  }
+
+  $('#wrap').innerHTML = loadingBlock();
+  const { data, error } = await sb.rpc('search_all', { p_q: q, p_limit: 80 });
+  if (error) { $('#wrap').innerHTML = errorBlock('تعذّر البحث', error); return; }
+
+  rows = data ?? [];
+  filter = null;
+  renderKinds();
+
+  if (!rows.length) {
+    $('#wrap').innerHTML = emptyBlock(
+      `لا نتائج لـ «${q}»`,
+      'جرّبي كلمةً أقصر. ولو كنتِ تبحثين عن شيءٍ تعرفين أنه موجود، فقد '
+      + 'يكون خارج نطاق اطّلاعك — والبحث لا يُظهر ما لا يُفتح لكِ.');
+    return;
+  }
+  renderList();
+}
+
+let t;
+$('#q').addEventListener('input', (e) => {
+  const v = e.target.value.trim();
+  clearTimeout(t);
+  t = setTimeout(() => run(v), 280);
+});
+
+// ?q= من مربّع البحث في الترويسة
+const pre = new URLSearchParams(location.search).get('q');
+if (pre) { $('#q').value = pre; await run(pre.trim()); }
+$('#q').focus();
+</script>
+
+</body>
+</html>

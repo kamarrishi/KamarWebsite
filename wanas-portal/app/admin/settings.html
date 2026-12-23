@@ -1,0 +1,212 @@
+﻿<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>إعدادات النظام | وَنَس</title>
+<link rel="icon" href="../../images/favicon-64.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/portal.css">
+<style>
+  .setting { background:var(--surface); border:1px solid var(--line);
+             border-radius:13px; padding:15px 17px; margin-bottom:13px }
+  .setting h3 { margin:0 0 3px; font-size:15px; color:var(--brown) }
+  .setting .hint { font-size:12.5px; color:var(--brown-3); margin:0 0 11px;
+                   line-height:1.75 }
+  .setting .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap }
+  .setting .input { max-width:340px }
+  .setting .meta { font-size:11.5px; color:var(--brown-3); margin:9px 0 0 }
+  .setting code { font-size:11.5px; background:var(--bg-2); padding:1px 5px;
+                  border-radius:4px }
+  .locked { opacity:.72 }
+  .bk { background:var(--bg-2); border:1px solid var(--line);
+        border-radius:13px; padding:16px 18px; margin-bottom:22px }
+  .bk b { color:var(--brown) }
+  .bk ol { margin:10px 0 0; padding-inline-start:20px; line-height:2 }
+  .bk li { font-size:13px; color:var(--brown-2) }
+</style>
+</head>
+<body>
+
+<script type="module">
+import { sb } from '../../assets/supabase.js';
+import { requireSession } from '../../assets/auth.js';
+import {
+  renderShell, $, $$, esc, fmtDateTime, timeAgo, loadingBlock, errorBlock,
+  toast, confirmDialog, ICONS, can,
+} from '../../assets/ui.js';
+
+await requireSession();
+const content = await renderShell('settings', 'إعدادات النظام');
+
+let rows = [];
+let mayEdit = false;
+
+// شرحُ كل مفتاح: الجدولُ يحمل name_ar، وهذا يحمل «ماذا يترتّب على تغييره».
+const HINT = {
+  'org.name': 'يظهر في ترويسة البوابة وفي تذييل كل ملفٍّ يُصدَّر أو يُطبَع.',
+  'org.tagline': 'يظهر تحت الاسم في صفحة الدخول.',
+  'files.max_mb':
+    'الحدُّ الأعلى 25 ميجابايت، وهو حدُّ الحاوية في التخزين نفسه '
+    + '(<code>0004_storage.sql</code>). ورفعُه من هنا لا يرفعه هناك، '
+    + 'فيصير الإعدادُ وعدًا يكذّبه التخزين عند أول رفعٍ أكبر. '
+    + 'لتجاوز 25 يُعدَّل حدُّ الحاوية من لوحة Supabase أولًا.',
+  'reports.remind_days':
+    'قبل موعد تسليم التقرير بكم يوم يُنبَّه صاحبُه. صفر يعني لا تذكير.',
+  'backup.last_run':
+    'آخر نسخةٍ احتياطية <strong>يدوية</strong> سُجِّلت. '
+    + 'والنسخُ التلقائي من Supabase لا يُسجَّل هنا — له لوحتُه.',
+};
+
+const KIND = (k) =>
+  k === 'files.max_mb' || k === 'reports.remind_days' ? 'number'
+  : k === 'backup.last_run' ? 'readonly' : 'text';
+
+content.innerHTML = `
+  <div class="page-head">
+    <h2>إعدادات النظام</h2>
+    <p>
+      قيمٌ تُقرأ من قاعدة البيانات لا من ملفات الواجهة. والقراءةُ مفتوحة
+      لمن سُجِّل دخولُها — فاسمُ النظام وحدُّ حجم الملف تحتاجها الصفحاتُ
+      نفسها لتعمل، ولا شيء فيها سرّ. أمّا التعديل فبـ
+      <code>settings.manage</code> وحدها، ويفحصها الخادم لا هذه الصفحة.
+    </p>
+  </div>
+  <div id="wrap">${loadingBlock()}</div>
+`;
+
+/* ------------------------------------------------------------------ */
+
+async function load() {
+  const { data, error } = await sb.rpc('list_settings');
+  if (error) {
+    $('#wrap').innerHTML = errorBlock('تعذّر قراءة الإعدادات', error);
+    return;
+  }
+  rows = data ?? [];
+  mayEdit = rows[0]?.may_edit ?? false;
+  render();
+}
+
+function valueOf(r) {
+  // value عمودُ jsonb: نصٌّ يأتي بين علامتي اقتباس، والرقمُ بلا.
+  const v = r.value;
+  if (v === null || v === undefined) return '';
+  return typeof v === 'string' ? v : String(v);
+}
+
+function render() {
+  const bk = rows.find((r) => r.key === 'backup.last_run');
+  const last = bk && bk.value ? bk.value : null;
+
+  $('#wrap').innerHTML = `
+    ${mayEdit ? '' : `
+      <div class="alert" style="margin-bottom:18px">
+        <b>${ICONS.lock} للعرض فقط</b>
+        لا تملكين <code>settings.manage</code>، فالحقول معطَّلة. ولو
+        أُرسل تعديلٌ من هنا بأي طريقة لرفضته القاعدة بـ <code>42501</code>.
+      </div>`}
+
+    ${rows.filter((r) => r.key !== 'backup.last_run').map(settingCard).join('')}
+
+    <div class="bk">
+      <b>${ICONS.download} النسخ الاحتياطي</b>
+      <p class="hint" style="margin:7px 0 0">
+        آخر نسخةٍ يدوية:
+        <strong>${last ? esc(fmtDateTime(last)) + ' — ' + esc(timeAgo(last)) : 'لم تُسجَّل بعد'}</strong>.
+        <br>
+        والنسخُ نفسه يجري خارج البوابة: لا يمكن لصفحةٍ في المتصفح أن
+        تُخرج قاعدةَ بياناتٍ كاملة، ولو استطاعت لكان ذلك أخطرَ ثغرةٍ
+        في النظام. فالخطوات في <code>docs/DEPLOY.md</code> القسم 10،
+        وهذا الزرُّ يسجّل أنها <em>تمّت</em> لا أكثر.
+      </p>
+      <ol>
+        <li>Supabase ← Database ← Backups: نسخةٌ يومية تلقائية (محفوظة 7 أيام).</li>
+        <li>وللنسخة اليدوية: <code>pg_dump</code> بسلسلة الاتصال من Settings ← Database.</li>
+        <li>وملفات التخزين تُنسخ من Storage ← wanas-files ← Download.</li>
+      </ol>
+      ${mayEdit ? `
+        <div class="row" style="margin-top:14px">
+          <button class="btn btn-ghost btn-sm" id="bMark">
+            سجّلي أن نسخةً تمّت الآن
+          </button>
+        </div>` : ''}
+    </div>
+  `;
+
+  $$('.setting [data-save]').forEach((b) => {
+    b.addEventListener('click', () => save(b.dataset.save));
+  });
+  const m = $('#bMark');
+  if (m) m.addEventListener('click', markBackup);
+}
+
+function settingCard(r) {
+  const kind = KIND(r.key);
+  const val = valueOf(r);
+  const dis = mayEdit ? '' : ' disabled';
+  return `
+    <div class="setting${mayEdit ? '' : ' locked'}">
+      <h3>${esc(r.name_ar ?? r.key)}</h3>
+      <p class="hint">${HINT[r.key] ?? esc(r.description ?? '')}</p>
+      <div class="row">
+        <input class="input" id="f-${esc(r.key)}" value="${esc(val)}"
+               type="${kind === 'number' ? 'number' : 'text'}"
+               ${kind === 'number' ? 'min="0" step="1"' : ''}${dis}>
+        ${mayEdit ? `<button class="btn btn-sm" data-save="${esc(r.key)}">حفظ</button>` : ''}
+        <span class="small muted">${esc(r.key)}</span>
+      </div>
+      ${r.updated_by_name ? `
+        <p class="meta">
+          آخر تعديل: ${esc(r.updated_by_name)} — ${esc(timeAgo(r.updated_at))}
+        </p>` : ''}
+    </div>`;
+}
+
+async function save(key) {
+  const row = rows.find((r) => r.key === key);
+  const raw = $(`#f-${CSS.escape(key)}`).value.trim();
+
+  // jsonb: الرقمُ رقمًا والنصُّ نصًّا. وإرسالُ "25" مكان 25 يجعل
+  // jsonb_typeof = string فترفضه القاعدة — وذاك صواب، لكن الرسالة
+  // تصير محيّرة. فنُصلح النوع هنا، ويبقى الفحصُ هناك.
+  let value;
+  if (KIND(key) === 'number') {
+    if (raw === '' || Number.isNaN(Number(raw))) {
+      toast('القيمة يجب أن تكون رقمًا.', 'error');
+      return;
+    }
+    value = Number(raw);
+  } else {
+    value = raw;
+  }
+
+  const { error } = await sb.rpc('save_setting', { p_key: key, p_value: value });
+  if (error) { toast(error.message, 'error'); return; }
+
+  toast(`حُفظ «${row?.name_ar ?? key}».`, 'ok');
+  await load();
+}
+
+async function markBackup() {
+  const ok = await confirmDialog(
+    'تسجيل نسخة احتياطية',
+    'هذا يسجّل في السجل أن نسخةً احتياطية تمّت الآن، ولا يأخذ النسخة '
+    + 'نفسها. فلا تسجّليها إلا بعد أن تكوني أخذتِها فعلًا — وإلا صار '
+    + 'السطرُ طمأنينةً كاذبة أسوأ من غيابه.',
+    false);
+  if (!ok) return;
+
+  const { error } = await sb.rpc('mark_backup_done', { p_note: null });
+  if (error) { toast(error.message, 'error'); return; }
+  toast('سُجِّلت.', 'ok');
+  await load();
+}
+
+await load();
+</script>
+
+</body>
+</html>

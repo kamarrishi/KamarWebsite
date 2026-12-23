@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>إدارات وَنَس | وَنَس</title>
+<link rel="icon" href="../../images/favicon-64.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/portal.css">
+</head>
+<body>
+
+<script type="module">
+import { sb } from '../../assets/supabase.js';
+import { requireSession, profile, can } from '../../assets/auth.js';
+import {
+  renderShell, $, esc, fmtNum, loadingBlock, emptyBlock, errorBlock,
+  confirmDialog, toast, ICONS,
+} from '../../assets/ui.js';
+
+await requireSession();
+const content = await renderShell('departments', 'إدارات وَنَس');
+const canManage = can('departments.manage');
+
+let departments = [], members = [], people = [];
+
+content.innerHTML = `
+  <div class="page-head">
+    <h2>إدارات وَنَس</h2>
+    <p>
+      كل إدارة مساحة عمل مستقلة: ملفاتها وتقاريرها وجداولها ومهامها.
+      ${canManage
+        ? 'يمكنك إضافة إدارة أو تعديلها أو إيقافها من هنا، بلا أي تعديل برمجي.'
+        : 'تظهر لك الإدارات التي تنتمين إليها.'}
+    </p>
+  </div>
+
+  ${canManage ? `
+  <div class="card" style="margin-bottom:18px">
+    <div class="card-body" style="padding:12px 16px">
+      <div class="row">
+        <button class="btn btn-primary" id="addBtn">${ICONS.plus} إضافة إدارة</button>
+        <div class="spacer" style="flex:1"></div>
+        <span class="small muted">عدد الإدارات ليس ثابتًا في الكود.</span>
+      </div>
+    </div>
+  </div>` : ''}
+
+  <div id="list">${loadingBlock()}</div>
+`;
+
+async function load() {
+  const box = $('#list');
+  box.innerHTML = loadingBlock();
+
+  const [d, m] = await Promise.all([
+    sb.from('departments')
+      // بين الجدولين علاقتان: departments.manager_id ← profiles، و
+      // profiles.department_id ← departments. فبلا تلميح صريح لا يعرف
+      // PostgREST أيّهما نقصد ويرفض الطلب كاملًا.
+      .select('id,code,name_ar,description,manager_id,sort_order,is_active,'
+            + 'profiles!manager_id(full_name)')
+      .order('sort_order'),
+    sb.from('profiles').select('id,full_name,department_id,is_active'),
+  ]);
+
+  if (d.error) { box.innerHTML = errorBlock(d.error); return; }
+  departments = d.data;
+  people = m.error ? [] : m.data;
+
+  if (!departments.length) {
+    box.innerHTML = emptyBlock(
+      'لا توجد إدارات ظاهرة لك',
+      canManage ? 'ابدئي بإضافة أول إدارة.' : 'لم تُسنَد إليك إدارة بعد. راجعي الإدارة.');
+    return;
+  }
+
+  box.innerHTML = `
+    <div class="stat-grid" style="grid-template-columns:repeat(auto-fill,minmax(290px,1fr))">
+      ${departments.map((dep) => {
+        const count = people.filter((p) => p.department_id === dep.id && p.is_active).length;
+        return `
+        <div class="card" data-id="${esc(dep.id)}">
+          <div class="card-body">
+            <div class="row" style="align-items:flex-start;gap:10px">
+              <span style="flex:1">
+                <b style="font-size:15.5px">${esc(dep.name_ar)}</b>
+                <div class="small muted" dir="ltr" style="text-align:start;font-family:monospace">
+                  ${esc(dep.code)}
+                </div>
+              </span>
+              ${dep.is_active
+                ? '<span class="badge ok"><span class="dot"></span>نشطة</span>'
+                : '<span class="badge muted"><span class="dot"></span>موقوفة</span>'}
+            </div>
+
+            <p class="small muted" style="margin:10px 0 14px;min-height:38px;line-height:1.9">
+              ${esc(dep.description ?? 'بلا وصف')}
+            </p>
+
+            <div class="row small" style="gap:16px;color:var(--brown-3)">
+              <span>${ICONS.team} ${fmtNum(count)} عضوة</span>
+              <span>${esc(dep.profiles?.full_name ? 'المسؤولة: ' + dep.profiles.full_name : 'بلا مسؤولة')}</span>
+            </div>
+
+            ${canManage ? `
+            <div class="sep" style="margin:14px 0"></div>
+            <div class="row" style="gap:6px">
+              <button class="btn btn-ghost btn-sm" data-act="edit">تعديل</button>
+              <button class="btn btn-ghost btn-sm" data-act="toggle">
+                ${dep.is_active ? 'إيقاف' : 'تفعيل'}
+              </button>
+            </div>` : ''}
+          </div>
+        </div>`;
+      }).join('')}
+    </div>`;
+}
+
+/* ---------------- النموذج ---------------- */
+
+function openDialog(dep = null) {
+  const managerOpts = `<option value="">— بلا مسؤولة —</option>` + people
+    .filter((p) => p.is_active)
+    .map((p) => `<option value="${esc(p.id)}" ${dep?.manager_id === p.id ? 'selected' : ''}>
+                   ${esc(p.full_name)}</option>`).join('');
+
+  const dlg = document.createElement('dialog');
+  dlg.className = 'modal';
+  dlg.innerHTML = `
+    <div class="m-head"><h3>${dep ? 'تعديل الإدارة' : 'إضافة إدارة جديدة'}</h3>
+      <button class="icon-btn" id="dClose" aria-label="إغلاق">${ICONS.x}</button></div>
+    <div class="m-body">
+      <div id="dErr"></div>
+      <div class="field">
+        <label for="d_name">اسم الإدارة *</label>
+        <input class="input" id="d_name" value="${esc(dep?.name_ar ?? '')}">
+      </div>
+      <div class="field">
+        <label for="d_code">الرمز *</label>
+        <input class="input" id="d_code" dir="ltr" style="text-align:start"
+               value="${esc(dep?.code ?? '')}" ${dep ? 'disabled' : ''}>
+        <span class="hint">
+          حروف إنجليزية صغيرة. يُستخدم في مسار تخزين ملفات الإدارة، فلا يتغيّر بعد الإنشاء.
+        </span>
+      </div>
+      <div class="field">
+        <label for="d_desc">الوصف</label>
+        <textarea class="textarea" id="d_desc" style="min-height:80px">${esc(dep?.description ?? '')}</textarea>
+      </div>
+      <div class="col-2">
+        <div class="field">
+          <label for="d_manager">المسؤولة</label>
+          <div class="select-wrap"><select class="select" id="d_manager">${managerOpts}</select></div>
+        </div>
+        <div class="field">
+          <label for="d_order">الترتيب</label>
+          <input class="input" id="d_order" type="number" value="${esc(dep?.sort_order ?? 100)}">
+        </div>
+      </div>
+    </div>
+    <div class="m-foot">
+      <button class="btn btn-primary" id="dSave">${dep ? 'حفظ' : 'إنشاء'}</button>
+      <button class="btn btn-ghost" id="dCancel">إلغاء</button>
+    </div>`;
+  document.body.append(dlg);
+  dlg.showModal();
+
+  const close = () => { dlg.close(); dlg.remove(); };
+  dlg.querySelector('#dClose').onclick = close;
+  dlg.querySelector('#dCancel').onclick = close;
+
+  dlg.querySelector('#dSave').onclick = async () => {
+    const err = dlg.querySelector('#dErr');
+    const name = dlg.querySelector('#d_name').value.trim();
+    const code = dlg.querySelector('#d_code').value.trim();
+
+    if (!name) { err.innerHTML = `<div class="alert err">اسم الإدارة مطلوب.</div>`; return; }
+    if (!dep && !/^[a-z][a-z0-9_]{1,20}$/.test(code)) {
+      err.innerHTML = `<div class="alert err">الرمز يبدأ بحرف إنجليزي صغير، ويتكوّن من حروف صغيرة وأرقام وشرطة سفلية.</div>`;
+      return;
+    }
+
+    const payload = {
+      name_ar: name,
+      description: dlg.querySelector('#d_desc').value.trim() || null,
+      manager_id: dlg.querySelector('#d_manager').value || null,
+      sort_order: Number(dlg.querySelector('#d_order').value) || 100,
+    };
+
+    const res = dep
+      ? await sb.from('departments').update(payload).eq('id', dep.id)
+      : await sb.from('departments').insert({ ...payload, code });
+
+    if (res.error) {
+      err.innerHTML = `<div class="alert err">${esc(
+        /duplicate/i.test(res.error.message) ? 'هذا الرمز مستخدم بالفعل.' : res.error.message
+      )}</div>`;
+      return;
+    }
+
+    // المسؤولة تُضاف تلقائيًا كعضوة مديرة في الإدارة
+    if (payload.manager_id) {
+      const depId = dep?.id ?? (await sb.from('departments').select('id').eq('code', code).single()).data?.id;
+      if (depId) {
+        await sb.from('department_members').upsert(
+          { department_id: depId, user_id: payload.manager_id, is_manager: true },
+          { onConflict: 'department_id,user_id' },
+        );
+      }
+    }
+
+    close();
+    toast(dep ? 'حُفظت التعديلات.' : 'أُنشئت الإدارة ومجلدها الرئيسي.', 'ok');
+    load();
+  };
+}
+
+$('#list').addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-act]');
+  if (!btn) return;
+  const id = btn.closest('[data-id]')?.dataset.id;
+  const dep = departments.find((d) => d.id === id);
+  if (!dep) return;
+
+  if (btn.dataset.act === 'edit') { openDialog(dep); return; }
+
+  if (btn.dataset.act === 'toggle') {
+    const off = dep.is_active;
+    const ok = await confirmDialog(
+      off ? 'إيقاف الإدارة' : 'تفعيل الإدارة',
+      off
+        ? `لن تظهر ${dep.name_ar} في قوائم الاختيار الجديدة. تبقى ملفاتها وتقاريرها كما هي، `
+          + `ولا يُحذف شيء.`
+        : `ستعود ${dep.name_ar} للظهور في قوائم الاختيار.`,
+      off,
+    );
+    if (!ok) return;
+
+    const { error } = await sb.from('departments')
+      .update({ is_active: !dep.is_active }).eq('id', dep.id);
+    if (error) { toast(error.message, 'err'); return; }
+    toast(off ? 'أُوقفت الإدارة.' : 'فُعِّلت الإدارة.', 'ok');
+    load();
+  }
+});
+
+$('#addBtn')?.addEventListener('click', () => openDialog(null));
+
+await load();
+</script>
+
+</body>
+</html>

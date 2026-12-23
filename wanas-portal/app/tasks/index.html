@@ -1,0 +1,337 @@
+﻿<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>المهام | وَنَس</title>
+<link rel="icon" href="../../images/favicon-64.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/portal.css">
+<style>
+  .filters { display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; margin-bottom:18px }
+  .filters .field { margin:0 }
+  .filters .input { min-width:150px }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr));
+           gap:13px; margin-bottom:22px }
+  .tile { background:var(--surface); border:1px solid var(--line); border-radius:13px; padding:15px }
+  .tile b { display:block; font-size:26px; color:var(--brown); line-height:1.3 }
+  .tile span { font-size:13px; color:var(--brown-3) }
+  .tile.warn b { color:#9c4a2f }
+  .lanes { display:grid; grid-template-columns:repeat(auto-fit,minmax(265px,1fr)); gap:14px }
+  .lane > h3 { margin:0 0 10px; font-size:14px; color:var(--brown-3); font-weight:600 }
+  .tk { background:var(--surface); border:1px solid var(--line); border-radius:11px;
+        padding:13px; margin-bottom:10px; display:flex; flex-direction:column; gap:7px }
+  .tk h4 { margin:0; font-size:14.5px; color:var(--brown); line-height:1.5 }
+  .tk .meta { font-size:12.5px; color:var(--brown-3); display:flex;
+              flex-wrap:wrap; gap:4px 10px }
+  .tk .acts { display:flex; gap:6px; flex-wrap:wrap; margin-top:3px }
+  .pri { display:inline-block; width:7px; height:7px; border-radius:99px;
+         vertical-align:middle; margin-inline-start:4px }
+  .late { color:#9c4a2f; font-weight:600 }
+</style>
+</head>
+<body>
+
+<script type="module">
+import { sb } from '../../assets/supabase.js';
+import { requireSession, myDepartments } from '../../assets/auth.js';
+import {
+  renderShell, $, esc, fmtNum, fmtDate, timeAgo, loadingBlock, emptyBlock,
+  errorBlock, toast, confirmDialog, TASK_STATUS, PRIORITY, ICONS, can, profile,
+} from '../../assets/ui.js';
+
+await requireSession();
+const content = await renderShell('tasks', 'المهام');
+
+const myDeptIds = new Set((myDepartments() ?? []).map((d) => d.id));
+const seeAll = can('tasks.view_all');
+
+const PRI_COLOR = { urgent:'#9c4a2f', high:'#b5793f', normal:'var(--accent)', low:'var(--line)' };
+const LANES = ['new', 'in_progress', 'blocked', 'completed'];
+
+let departments = [];
+let team = [];
+let rows = [];
+const F = { status: '', department: '', mine: false, search: '' };
+
+content.innerHTML = `
+  <div class="page-head">
+    <h2>المهام</h2>
+    <p>
+      التكليفات ومتابعتها. تظهر لكِ المهام المُسنَدة إليكِ، وما أنشأتِه،
+      وما تملكين متابعته في إدارتك.
+    </p>
+  </div>
+  <div class="filters" id="filters"></div>
+  <div id="wrap">${loadingBlock()}</div>
+`;
+
+/* ------------------------------------------------------------------ */
+
+function renderFilters() {
+  $('#filters').innerHTML = `
+    <div class="field">
+      <label for="fDept">الإدارة</label>
+      <select class="input" id="fDept">
+        <option value="">كل ما يظهر لي</option>
+        ${departments.map((d) =>
+          `<option value="${d.id}"${F.department === d.id ? ' selected' : ''}>${esc(d.name_ar)}</option>`).join('')}
+      </select>
+    </div>
+    <div class="field">
+      <label for="fSearch">بحث</label>
+      <input class="input" type="search" id="fSearch" value="${esc(F.search)}" placeholder="عنوان المهمة…">
+    </div>
+    <div class="field">
+      <label for="fMine" style="display:flex; align-items:center; gap:7px; cursor:pointer">
+        <input type="checkbox" id="fMine"${F.mine ? ' checked' : ''}> مهامي فقط
+      </label>
+    </div>
+    <div class="field" style="margin-inline-start:auto">
+      <label>&nbsp;</label>
+      <div style="display:flex; gap:8px">
+        ${can('tasks.create')
+          ? `<button class="btn btn-primary" id="bNew">${ICONS.plus} مهمة جديدة</button>` : ''}
+        <button class="btn btn-ghost" id="bReset">تصفير</button>
+      </div>
+    </div>`;
+
+  $('#fDept').addEventListener('change', (e) => { F.department = e.target.value; load(); });
+  $('#fMine').addEventListener('change', (e) => { F.mine = e.target.checked; load(); });
+  let t;
+  $('#fSearch').addEventListener('input', (e) => {
+    clearTimeout(t);
+    t = setTimeout(() => { F.search = e.target.value.trim(); load(); }, 300);
+  });
+  $('#bReset').addEventListener('click', () => {
+    Object.assign(F, { status: '', department: '', mine: false, search: '' });
+    renderFilters(); load();
+  });
+  if (can('tasks.create')) $('#bNew').addEventListener('click', () => editTask(null));
+}
+
+async function load() {
+  const wrap = $('#wrap');
+  wrap.innerHTML = loadingBlock();
+  const { data, error } = await sb.rpc('list_tasks', {
+    p_status: F.status || null,
+    p_department: F.department || null,
+    p_mine: F.mine,
+    p_search: F.search || null,
+  });
+  if (error) { wrap.innerHTML = errorBlock('تعذّر تحميل المهام', error.message); return; }
+  rows = data ?? [];
+  render();
+}
+
+const isLate = (t) => t.due_date && t.status !== 'completed'
+  && new Date(t.due_date) < new Date(new Date().toDateString());
+
+function render() {
+  const wrap = $('#wrap');
+  if (!rows.length) {
+    wrap.innerHTML = emptyBlock('لا مهام مطابقة',
+      can('tasks.create') ? 'ابدئي بإنشاء مهمة.' : 'لا مهام مُسنَدة إليكِ حاليًا.');
+    return;
+  }
+
+  const open = rows.filter((t) => t.status !== 'completed').length;
+  const late = rows.filter(isLate).length;
+  const mine = rows.filter((t) => t.is_assignee && t.status !== 'completed').length;
+
+  wrap.innerHTML = `
+    <div class="tiles">
+      <div class="tile"><b>${fmtNum(open)}</b><span>مهمة مفتوحة</span></div>
+      <div class="tile"><b>${fmtNum(mine)}</b><span>مُسنَدة إليّ</span></div>
+      <div class="tile${late ? ' warn' : ''}"><b>${fmtNum(late)}</b><span>تجاوزت موعدها</span></div>
+      <div class="tile"><b>${fmtNum(rows.filter((t) => t.status === 'completed').length)}</b>
+        <span>منجَزة</span></div>
+    </div>
+    <div class="lanes">
+      ${LANES.map((s) => {
+        const items = rows.filter((t) => t.status === s);
+        return `
+          <section class="lane">
+            <h3>${esc(TASK_STATUS[s].label)} · ${fmtNum(items.length)}</h3>
+            ${items.length ? items.map(card).join('')
+              : '<p class="small muted" style="margin:0">—</p>'}
+          </section>`;
+      }).join('')}
+    </div>`;
+
+  wrap.querySelectorAll('[data-move]').forEach((b) => {
+    b.onclick = () => move(b.dataset.move, b.dataset.to);
+  });
+  wrap.querySelectorAll('[data-edit]').forEach((b) => { b.onclick = () => editTask(b.dataset.edit); });
+  wrap.querySelectorAll('[data-del]').forEach((b) => { b.onclick = () => removeTask(b.dataset.del); });
+}
+
+function card(t) {
+  // المُشغّل يقصر المكلّفة على الحالة، فالواجهة تعرض لها الحالة وحدها.
+  const next = LANES.filter((s) => s !== t.status);
+  return `
+    <article class="tk">
+      <h4>
+        <span class="pri" style="background:${PRI_COLOR[t.priority]}"
+              title="${esc(PRIORITY[t.priority].label)}"></span>
+        ${esc(t.title)}
+      </h4>
+      ${t.description ? `<p class="small muted" style="margin:0">${esc(t.description)}</p>` : ''}
+      <div class="meta">
+        <span>${t.assignee ? esc(t.assignee) : 'بلا مكلَّفة'}${t.is_assignee ? ' (أنا)' : ''}</span>
+        ${t.department ? `<span>${esc(t.department)}</span>`
+          : t.department_id ? '<span>إدارة أخرى</span>' : ''}
+        ${t.due_date
+          ? `<span class="${isLate(t) ? 'late' : ''}">${
+              isLate(t) ? 'تأخّرت · ' : ''}${esc(fmtDate(t.due_date))}</span>` : ''}
+        ${Number(t.comments) ? `<span>${fmtNum(t.comments)} تعليق</span>` : ''}
+      </div>
+      <div class="acts">
+        ${(t.is_assignee || t.may_edit_details)
+          ? next.map((s) => `<button class="btn btn-ghost btn-sm"
+              data-move="${t.id}" data-to="${s}">${esc(TASK_STATUS[s].label)}</button>`).join('')
+          : ''}
+        ${t.may_edit_details ? `
+          <button class="icon-btn" data-edit="${t.id}" aria-label="تعديل">${ICONS.edit}</button>
+          <button class="icon-btn" data-del="${t.id}" aria-label="حذف">${ICONS.trash}</button>` : ''}
+      </div>
+    </article>`;
+}
+
+/* ------------------------------------------------------------------ */
+
+async function move(id, to) {
+  const { error, count } = await sb.from('tasks')
+    .update({ status: to }, { count: 'exact' }).eq('id', id);
+  if (error) { toast(error.message, 'error'); return; }
+  // RLS تمنع بصفر صفوف لا بخطأ: صفرٌ هنا رفضٌ لا نجاح
+  if (!count) { toast('لم تُحدَّث — خارج نطاق صلاحيتك.', 'error'); return; }
+  await load();
+}
+
+function editTask(id) {
+  const t = id ? rows.find((x) => x.id === id) : null;
+  const opts = seeAll ? departments : departments.filter((d) => myDeptIds.has(d.id));
+
+  const dlg = document.createElement('dialog');
+  dlg.className = 'modal wide';
+  dlg.innerHTML = `
+    <div class="m-head"><h3>${t ? 'تعديل المهمة' : 'مهمة جديدة'}</h3>
+      <button class="icon-btn" id="tClose" aria-label="إغلاق">${ICONS.x}</button></div>
+    <div class="m-body">
+      <div id="tErr"></div>
+      <div class="field">
+        <label for="t_title">العنوان *</label>
+        <input class="input" id="t_title" maxlength="200" value="${esc(t?.title ?? '')}">
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label for="t_assignee">المكلَّفة</label>
+          <select class="input" id="t_assignee">
+            <option value="">— بلا تكليف —</option>
+            ${team.map((p) => `<option value="${p.id}"${
+              t?.assignee_id === p.id ? ' selected' : ''}>${esc(p.full_name)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field">
+          <label for="t_dept">الإدارة</label>
+          <select class="input" id="t_dept">
+            <option value="">— بلا إدارة —</option>
+            ${opts.map((d) => `<option value="${d.id}"${
+              t?.department_id === d.id ? ' selected' : ''}>${esc(d.name_ar)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field">
+          <label for="t_due">موعد الاستحقاق</label>
+          <input class="input" type="date" id="t_due" value="${esc(t?.due_date ?? '')}">
+        </div>
+        <div class="field">
+          <label for="t_pri">الأولوية</label>
+          <select class="input" id="t_pri">
+            ${Object.entries(PRIORITY).map(([k, v]) => `<option value="${k}"${
+              (t?.priority ?? 'normal') === k ? ' selected' : ''}>${esc(v.label)}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+      <div class="field">
+        <label for="t_desc">الوصف</label>
+        <textarea class="input" id="t_desc" rows="3">${esc(t?.description ?? '')}</textarea>
+      </div>
+      <p class="small muted" style="margin:0">
+        ${ICONS.lock} وصفٌ إداري للمهمة. لا أسماء مشاركات ولا تفاصيل تخصّهن.
+      </p>
+    </div>
+    <div class="m-foot">
+      <button class="btn btn-primary" id="tSave">${t ? 'حفظ' : 'إنشاء'}</button>
+      <button class="btn btn-ghost" id="tCancel">إلغاء</button>
+    </div>`;
+  document.body.append(dlg);
+  dlg.showModal();
+  dlg.querySelector('#t_title').focus();
+
+  const close = () => { dlg.close(); dlg.remove(); };
+  const fail = (m) => { dlg.querySelector('#tErr').innerHTML = `<div class="alert err">${esc(m)}</div>`; };
+  dlg.querySelector('#tClose').onclick = close;
+  dlg.querySelector('#tCancel').onclick = close;
+
+  dlg.querySelector('#tSave').onclick = async () => {
+    const title = dlg.querySelector('#t_title').value.trim();
+    if (!title) { fail('العنوان مطلوب.'); return; }
+
+    const assignee = dlg.querySelector('#t_assignee').value || null;
+    const dept = dlg.querySelector('#t_dept').value || null;
+    const due = dlg.querySelector('#t_due').value || null;
+    const pri = dlg.querySelector('#t_pri').value;
+    const desc = dlg.querySelector('#t_desc').value.trim() || null;
+
+    let error;
+    if (t) {
+      ({ error } = await sb.from('tasks').update({
+        title, description: desc, department_id: dept,
+        assignee_id: assignee, due_date: due, priority: pri,
+      }).eq('id', t.id));
+    } else {
+      // عبر الدالة: تُسند created_by وتُرسل الإشعار في معاملةٍ واحدة
+      ({ error } = await sb.rpc('create_task', {
+        p_title: title, p_assignee: assignee, p_department: dept,
+        p_description: desc, p_due_date: due, p_priority: pri,
+      }));
+    }
+    if (error) { fail(error.message); return; }
+    close();
+    toast(t ? 'حُفظت التعديلات.' : 'أُنشئت المهمة.', 'ok');
+    await load();
+  };
+}
+
+async function removeTask(id) {
+  const t = rows.find((x) => x.id === id);
+  if (!await confirmDialog('حذف المهمة',
+    `سَتُحذف «${t.title}» ومعها تعليقاتها ومرفقاتها.`, true)) return;
+
+  const { error, count } = await sb.from('tasks')
+    .delete({ count: 'exact' }).eq('id', id);
+  if (error) { toast(error.message, 'error'); return; }
+  if (!count) { toast('لم تُحذف — خارج نطاق صلاحيتك.', 'error'); return; }
+  toast('حُذفت المهمة.', 'ok');
+  await load();
+}
+
+/* ------------------------------------------------------------------
+   الإقلاع — في آخر الوحدة
+   ------------------------------------------------------------------ */
+
+const [d, p] = await Promise.all([
+  sb.from('departments').select('id,name_ar').eq('is_active', true).order('sort_order'),
+  sb.from('profiles').select('id,full_name').eq('is_active', true).order('full_name'),
+]);
+departments = d.error ? [] : (d.data ?? []);
+team = p.error ? [] : (p.data ?? []);
+renderFilters();
+await load();
+</script>
+
+</body>
+</html>

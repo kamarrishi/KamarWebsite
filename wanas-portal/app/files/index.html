@@ -1,0 +1,670 @@
+﻿<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>مكتبة ملفات وَنَس | وَنَس</title>
+<link rel="icon" href="../../images/favicon-64.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/portal.css">
+<style>
+  .lib { display:grid; grid-template-columns:260px 1fr; gap:18px; align-items:start }
+  @media (max-width:860px){ .lib { grid-template-columns:1fr } }
+  .tree { list-style:none; margin:0; padding:0; font-size:14px }
+  .tree ul { list-style:none; margin:0; padding-inline-start:14px }
+  .tree button {
+    display:flex; align-items:center; gap:7px; width:100%; text-align:start;
+    background:none; border:0; cursor:pointer; color:var(--brown-2);
+    padding:6px 8px; border-radius:8px; font:inherit; line-height:1.6;
+  }
+  .tree button:hover { background:var(--bg-2) }
+  .tree button[aria-current="true"] { background:var(--bg-3); color:var(--brown); font-weight:600 }
+  .tree svg { width:16px; height:16px; flex:none; opacity:.75 }
+  .tree .cnt { margin-inline-start:auto; font-size:12px; opacity:.6 }
+  .crumb { display:flex; flex-wrap:wrap; gap:6px; align-items:center; font-size:13.5px; color:var(--brown-3) }
+  .crumb b { color:var(--brown) }
+  .drop { border:1.5px dashed var(--line); border-radius:12px; padding:18px; text-align:center; color:var(--brown-3) }
+  .drop.over { border-color:var(--accent); background:var(--bg-2) }
+  .vrow { display:flex; align-items:center; gap:10px; padding:9px 0; border-bottom:1px solid var(--line) }
+  .vrow:last-child { border-bottom:0 }
+</style>
+</head>
+<body>
+
+<script type="module">
+import { sb } from '../../assets/supabase.js';
+import { CONFIG } from '../../assets/config.js';
+import { requireSession } from '../../assets/auth.js';
+import {
+  renderShell, $, esc, fmtNum, fmtSize, fmtDateTime, loadingBlock, emptyBlock,
+  errorBlock, confirmDialog, toast, ICONS,
+} from '../../assets/ui.js';
+
+await requireSession();
+const content = await renderShell('files', 'مكتبة ملفات وَنَس');
+
+const BUCKET = 'wanas-files';
+const ACCEPT = [
+  'application/pdf',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'text/csv',
+  'image/jpeg', 'image/png', 'image/webp',
+];
+const EXT_OK = /\.(pdf|doc|docx|xls|xlsx|csv|jpe?g|png|webp)$/i;
+
+let folders = [];          // ما تراه هي فقط — من my_folders()
+let current = null;        // المجلد المفتوح
+let maxMb = 25;
+
+content.innerHTML = `
+  <div class="page-head">
+    <h2>مكتبة ملفات وَنَس</h2>
+    <p>
+      لا تظهر هنا إلا المجلدات المصرَّح لك بها. الملفات مخزَّنة في حاوية خاصة
+      بلا أي رابط عام، والتحميل يتم برابط مؤقت صالح ${CONFIG.SIGNED_URL_TTL} ثانية فقط.
+      <b>رفع نسخة جديدة لا يحذف النسخة السابقة أبدًا</b> — تبقى كل الإصدارات محفوظة.
+    </p>
+  </div>
+  <input type="file" id="picker" hidden accept="${ACCEPT.join(',')}">
+  <div id="wrap">${loadingBlock()}</div>
+`;
+
+/* منتقي واحد ثابت في الصفحة: أوضح من إنشاء عنصر منفصل لكل ضغطة،
+   ويُفرَّغ بعد كل اختيار حتى يعمل اختيار الملف نفسه مرتين متتاليتين. */
+let pendingTarget = null;
+$('#picker').addEventListener('change', (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (f) uploadDialog(f, pendingTarget);
+});
+
+/* ------------------------------------------------------------------
+   تحميل الشجرة
+   ------------------------------------------------------------------ */
+
+async function loadFolders() {
+  const [f, s] = await Promise.all([
+    sb.rpc('my_folders'),
+    sb.from('settings').select('value').eq('key', 'files.max_mb').maybeSingle(),
+  ]);
+  if (f.error) throw f.error;
+  folders = f.data ?? [];
+  if (!s.error && s.data?.value != null) maxMb = Number(s.data.value) || 25;
+}
+
+const childrenOf = (pid) => folders.filter((f) => f.parent_id === pid);
+
+/** جذور الشجرة: ما ليس له أب، أو ما أبوه غير ظاهر لها أصلًا. */
+function roots() {
+  const ids = new Set(folders.map((f) => f.id));
+  return folders.filter((f) => !f.parent_id || !ids.has(f.parent_id));
+}
+
+function pathOf(folder) {
+  const by = new Map(folders.map((f) => [f.id, f]));
+  const out = [];
+  let cur = folder;
+  let guard = 0;
+  while (cur && guard++ < 20) { out.unshift(cur); cur = by.get(cur.parent_id); }
+  return out;
+}
+
+function treeHtml(list) {
+  if (!list.length) return '';
+  return `<ul>${list.map((f) => `
+    <li>
+      <button data-folder="${esc(f.id)}" aria-current="${current?.id === f.id}">
+        ${ICONS.folder}
+        <span>${esc(f.name)}</span>
+        <span class="cnt">${fmtNum(f.file_count)}</span>
+      </button>
+      ${treeHtml(childrenOf(f.id))}
+    </li>`).join('')}</ul>`;
+}
+
+function renderShellHtml() {
+  $('#wrap').innerHTML = `
+    <div class="lib">
+      <div class="card">
+        <div class="card-body" style="padding:10px">
+          <div class="small muted" style="padding:4px 8px 8px">المجلدات</div>
+          <nav class="tree" id="tree">${treeHtml(roots()) || `
+            <p class="small muted" style="padding:8px">لا توجد مجلدات ظاهرة لك.</p>`}</nav>
+        </div>
+      </div>
+      <div id="pane"></div>
+    </div>`;
+
+  $('#tree').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-folder]');
+    if (!b) return;
+    openFolder(b.dataset.folder);
+  });
+}
+
+/* ------------------------------------------------------------------
+   فتح مجلد
+   ------------------------------------------------------------------ */
+
+async function openFolder(id) {
+  current = folders.find((f) => f.id === id) ?? null;
+  $('#tree')?.querySelectorAll('[data-folder]').forEach((b) => {
+    b.setAttribute('aria-current', String(b.dataset.folder === id));
+  });
+  if (!current) { $('#pane').innerHTML = emptyBlock('اختاري مجلدًا'); return; }
+
+  const pane = $('#pane');
+  pane.innerHTML = loadingBlock();
+
+  const { data, error } = await sb
+    .from('files')
+    .select('id,name,description,mime_type,size_bytes,current_version,is_archived,updated_at,'
+          + 'uploaded:profiles!files_uploaded_by_fkey(full_name)')
+    .eq('folder_id', id)
+    .order('is_archived')
+    .order('name');
+
+  if (error) { pane.innerHTML = errorBlock(error); return; }
+
+  const crumbs = pathOf(current)
+    .map((f, i, a) => (i === a.length - 1 ? `<b>${esc(f.name)}</b>` : `${esc(f.name)}`))
+    .join(' <span style="opacity:.5">‹</span> ');
+
+  pane.innerHTML = `
+    <div class="card" style="margin-bottom:14px">
+      <div class="card-body" style="padding:14px 16px">
+        <div class="crumb">${ICONS.folder} ${crumbs}</div>
+        ${current.department ? `<div class="small muted" style="margin-top:6px">
+            إدارة: ${esc(current.department)}</div>` : `<div class="small muted" style="margin-top:6px">
+            مجلد عام</div>`}
+        ${current.description ? `<p class="small muted" style="margin:8px 0 0">${esc(current.description)}</p>` : ''}
+
+        <div class="sep" style="margin:12px 0"></div>
+        <div class="row" style="gap:8px;flex-wrap:wrap">
+          ${current.can_upload
+            ? `<button class="btn btn-primary btn-sm" id="upBtn">${ICONS.upload} رفع ملف</button>`
+            : `<span class="badge muted">${ICONS.lock} لا تملكين صلاحية الرفع هنا</span>`}
+          ${current.can_manage
+            ? `<button class="btn btn-ghost btn-sm" id="newSub">${ICONS.plus} مجلد فرعي</button>
+               <button class="btn btn-ghost btn-sm" id="permBtn">${ICONS.shield} صلاحيات المجلد</button>` : ''}
+          <div style="flex:1"></div>
+          <span class="small muted">${fmtNum(data.length)} ملف</span>
+        </div>
+      </div>
+    </div>
+
+    <div id="files"></div>
+  `;
+
+  renderFiles(data);
+
+  $('#upBtn')?.addEventListener('click', () => pickAndUpload(null));
+  $('#newSub')?.addEventListener('click', newSubfolder);
+  $('#permBtn')?.addEventListener('click', openPermissions);
+}
+
+function renderFiles(rows) {
+  const box = $('#files');
+  if (!rows.length) {
+    box.innerHTML = emptyBlock('لا توجد ملفات في هذا المجلد',
+      current.can_upload ? 'ابدئي برفع أول ملف.' : '');
+    return;
+  }
+
+  box.innerHTML = `
+    <div class="card"><div class="table-wrap"><table class="table">
+      <thead><tr>
+        <th>الملف</th><th>الإصدار</th><th>الحجم</th>
+        <th>آخر تحديث</th><th>رفعته</th><th></th>
+      </tr></thead>
+      <tbody>${rows.map((f) => `
+        <tr data-file="${esc(f.id)}" ${f.is_archived ? 'style="opacity:.55"' : ''}>
+          <td>
+            <div class="row" style="gap:8px">
+              <span style="opacity:.6;display:flex">${ICONS.file}</span>
+              <span>
+                <b>${esc(f.name)}</b>
+                ${f.is_archived ? ' <span class="badge muted">مؤرشف</span>' : ''}
+                ${f.description ? `<div class="small muted">${esc(f.description)}</div>` : ''}
+              </span>
+            </div>
+          </td>
+          <td><span class="badge">${fmtNum(f.current_version)}</span></td>
+          <td class="small">${fmtSize(f.size_bytes)}</td>
+          <td class="small muted">${fmtDateTime(f.updated_at)}</td>
+          <td class="small muted">${esc(f.uploaded?.full_name ?? '—')}</td>
+          <td style="white-space:nowrap">
+            <button class="btn btn-ghost btn-sm" data-act="versions">${ICONS.history} الإصدارات</button>
+            ${current.can_download
+              ? `<button class="btn btn-ghost btn-sm" data-act="download">${ICONS.download} تحميل</button>` : ''}
+            ${current.can_upload && !f.is_archived
+              ? `<button class="btn btn-ghost btn-sm" data-act="newver">${ICONS.upload} إصدار جديد</button>` : ''}
+          </td>
+        </tr>`).join('')}
+      </tbody>
+    </table></div></div>`;
+
+  box.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-act]');
+    if (!btn) return;
+    const id = btn.closest('[data-file]').dataset.file;
+    const file = rows.find((r) => r.id === id);
+    if (btn.dataset.act === 'versions') return showVersions(file);
+    if (btn.dataset.act === 'newver')   return pickAndUpload(file);
+    if (btn.dataset.act === 'download') return downloadLatest(file);
+  }, { once: false });
+}
+
+/* ------------------------------------------------------------------
+   التحميل برابط مؤقت
+   ------------------------------------------------------------------ */
+
+async function signedUrl(path, filename) {
+  const { data, error } = await sb.storage
+    .from(BUCKET)
+    .createSignedUrl(path, CONFIG.SIGNED_URL_TTL, { download: filename });
+  if (error) throw error;
+  return data.signedUrl;
+}
+
+async function downloadVersion(file, version) {
+  try {
+    const url = await signedUrl(version.storage_path, file.name);
+    // التسجيل قبل الفتح: التحميل عملية تُقيَّد في السجل
+    await sb.rpc('log_action', {
+      p_action: 'file.download',
+      p_entity_type: 'files',
+      p_entity_id: file.id,
+      p_summary: `${file.name} — إصدار ${version.version_no}`,
+      p_details: { version: version.version_no },
+    });
+    window.open(url, '_blank', 'noopener');
+  } catch (err) {
+    toast(/not found/i.test(err.message ?? '')
+      ? 'الملف غير موجود في التخزين.'
+      : 'تعذّر التحميل: ' + (err.message ?? err), 'err');
+  }
+}
+
+async function downloadLatest(file) {
+  const { data, error } = await sb.from('file_versions')
+    .select('version_no,storage_path')
+    .eq('file_id', file.id)
+    .order('version_no', { ascending: false })
+    .limit(1);
+  if (error || !data?.length) { toast('لا توجد نسخة محفوظة لهذا الملف.', 'err'); return; }
+  await downloadVersion(file, data[0]);
+}
+
+/* ------------------------------------------------------------------
+   الإصدارات
+   ------------------------------------------------------------------ */
+
+async function showVersions(file) {
+  const { data, error } = await sb.from('file_versions')
+    .select('id,version_no,storage_path,size_bytes,note,created_at,'
+          + 'uploaded:profiles!file_versions_uploaded_by_fkey(full_name)')
+    .eq('file_id', file.id)
+    .order('version_no', { ascending: false });
+
+  const body = error
+    ? errorBlock(error)
+    : `<p class="small muted" style="margin:0 0 10px">
+         كل رفعة تُحفظ كإصدار مستقل. لا يملك أحد — ولا المؤسسة — حذف إصدار سابق.
+       </p>
+       ${data.map((v) => `
+        <div class="vrow">
+          <span class="badge">${fmtNum(v.version_no)}</span>
+          <span style="flex:1">
+            <div class="small">${fmtDateTime(v.created_at)} — ${esc(v.uploaded?.full_name ?? '—')}</div>
+            ${v.note ? `<div class="small muted">${esc(v.note)}</div>` : ''}
+          </span>
+          <span class="small muted">${fmtSize(v.size_bytes)}</span>
+          ${current.can_download
+            ? `<button class="btn btn-ghost btn-sm" data-ver="${esc(v.id)}">${ICONS.download}</button>` : ''}
+        </div>`).join('')}`;
+
+  const dlg = document.createElement('dialog');
+  dlg.className = 'modal';
+  dlg.innerHTML = `
+    <div class="m-head"><h3>إصدارات: ${esc(file.name)}</h3>
+      <button class="icon-btn" id="vClose" aria-label="إغلاق">${ICONS.x}</button></div>
+    <div class="m-body">${body}</div>
+    <div class="m-foot"><button class="btn btn-ghost" id="vDone">إغلاق</button></div>`;
+  document.body.append(dlg);
+  dlg.showModal();
+
+  const close = () => { dlg.close(); dlg.remove(); };
+  dlg.querySelector('#vClose').onclick = close;
+  dlg.querySelector('#vDone').onclick = close;
+  dlg.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-ver]');
+    if (!b) return;
+    downloadVersion(file, data.find((v) => v.id === b.dataset.ver));
+  });
+}
+
+/* ------------------------------------------------------------------
+   الرفع
+   ------------------------------------------------------------------ */
+
+function safeKey(name) {
+  const dot = name.lastIndexOf('.');
+  const ext = dot > 0 ? name.slice(dot).toLowerCase().replace(/[^a-z0-9.]/g, '') : '';
+  const base = (dot > 0 ? name.slice(0, dot) : name)
+    .replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+  return (base || 'file') + ext;
+}
+
+function pickAndUpload(existing) {
+  pendingTarget = existing;
+  $('#picker').click();
+}
+
+function uploadDialog(file, existing) {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'modal';
+  dlg.innerHTML = `
+    <div class="m-head"><h3>${existing ? 'إصدار جديد من: ' + esc(existing.name) : 'رفع ملف'}</h3>
+      <button class="icon-btn" id="uClose" aria-label="إغلاق">${ICONS.x}</button></div>
+    <div class="m-body">
+      <div id="uErr"></div>
+      <div class="drop" style="margin-bottom:14px">
+        <b>${esc(file.name)}</b>
+        <div class="small muted">${fmtSize(file.size)} — ${esc(file.type || 'نوع غير معروف')}</div>
+      </div>
+      ${existing ? `
+        <div class="alert">
+          سيُحفظ كإصدار رقم ${fmtNum(existing.current_version + 1)}.
+          النسخ السابقة تبقى كما هي ولا يُستبدل شيء.
+        </div>` : `
+        <div class="field">
+          <label for="u_name">اسم الملف في المكتبة *</label>
+          <input class="input" id="u_name" value="${esc(file.name)}">
+        </div>`}
+      <div class="field">
+        <label for="u_note">ملاحظة على هذه النسخة</label>
+        <input class="input" id="u_note" placeholder="مثال: بعد تعديل الجدول الزمني">
+      </div>
+    </div>
+    <div class="m-foot">
+      <button class="btn btn-primary" id="uSave">رفع</button>
+      <button class="btn btn-ghost" id="uCancel">إلغاء</button>
+    </div>`;
+  document.body.append(dlg);
+  dlg.showModal();
+
+  const close = () => { dlg.close(); dlg.remove(); };
+  dlg.querySelector('#uClose').onclick = close;
+  dlg.querySelector('#uCancel').onclick = close;
+
+  dlg.querySelector('#uSave').onclick = async () => {
+    const err = dlg.querySelector('#uErr');
+    const btn = dlg.querySelector('#uSave');
+    const show = (m) => { err.innerHTML = `<div class="alert err">${esc(m)}</div>`; };
+
+    // فحوص الواجهة — راحة للمستخدمة فقط. الفحص الملزم في الخادم والحاوية.
+    if (!EXT_OK.test(file.name)) {
+      show('نوع الملف غير مسموح. المسموح: PDF و DOC و DOCX و XLS و XLSX و CSV و JPG و PNG.');
+      return;
+    }
+    if (file.size > maxMb * 1024 * 1024) {
+      show(`حجم الملف ${fmtSize(file.size)} يتجاوز الحد المسموح (${maxMb} ميجابايت).`);
+      return;
+    }
+
+    const name = existing ? existing.name : dlg.querySelector('#u_name').value.trim();
+    if (!name) { show('اسم الملف مطلوب.'); return; }
+
+    btn.disabled = true;
+    btn.textContent = 'جارٍ الرفع…';
+
+    try {
+      const fileId = existing?.id ?? crypto.randomUUID();
+      const path = `${current.id}/${fileId}/${crypto.randomUUID()}-${safeKey(file.name)}`;
+
+      // 1) البايتات أولًا. سياسة التخزين تفحص المجلد من أول مقطع في المسار.
+      const up = await sb.storage.from(BUCKET).upload(path, file, {
+        contentType: file.type || 'application/octet-stream',
+        upsert: false,
+      });
+      if (up.error) throw up.error;
+
+      // 2) التسجيل. رقم الإصدار يُحسب في الخادم لا هنا.
+      const rec = await sb.rpc('save_upload', {
+        p_file_id: fileId,
+        p_folder_id: current.id,
+        p_name: name,
+        p_storage_path: path,
+        p_size: file.size,
+        p_mime: file.type || null,
+        p_note: dlg.querySelector('#u_note').value.trim() || null,
+      });
+      if (rec.error) throw rec.error;
+
+      close();
+      toast(existing
+        ? `حُفظ الإصدار ${rec.data.version_no}. النسخ السابقة كما هي.`
+        : 'رُفع الملف.', 'ok');
+      await loadFolders();
+      renderShellHtml();
+      await openFolder(current.id);
+    } catch (e2) {
+      const m = e2.message ?? String(e2);
+      show(/row-level security|42501/i.test(m)
+        ? 'رفضت قاعدة البيانات الرفع في هذا المجلد.'
+        : /mime|size|exceeded/i.test(m)
+          ? 'رفضت الحاوية الملف: النوع أو الحجم خارج المسموح.'
+          : m);
+      btn.disabled = false;
+      btn.textContent = 'رفع';
+    }
+  };
+}
+
+/* ------------------------------------------------------------------
+   مجلد فرعي
+   ------------------------------------------------------------------ */
+
+function newSubfolder() {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'modal';
+  dlg.innerHTML = `
+    <div class="m-head"><h3>مجلد فرعي داخل: ${esc(current.name)}</h3>
+      <button class="icon-btn" id="fClose" aria-label="إغلاق">${ICONS.x}</button></div>
+    <div class="m-body">
+      <div id="fErr"></div>
+      <div class="field">
+        <label for="f_name">اسم المجلد *</label>
+        <input class="input" id="f_name">
+      </div>
+      <div class="field">
+        <label for="f_desc">وصف</label>
+        <input class="input" id="f_desc">
+      </div>
+      <p class="small muted">
+        يرث المجلد الفرعي صلاحيات أبيه، ويتبع إدارته نفسها.
+      </p>
+    </div>
+    <div class="m-foot">
+      <button class="btn btn-primary" id="fSave">إنشاء</button>
+      <button class="btn btn-ghost" id="fCancel">إلغاء</button>
+    </div>`;
+  document.body.append(dlg);
+  dlg.showModal();
+
+  const close = () => { dlg.close(); dlg.remove(); };
+  dlg.querySelector('#fClose').onclick = close;
+  dlg.querySelector('#fCancel').onclick = close;
+
+  dlg.querySelector('#fSave').onclick = async () => {
+    const name = dlg.querySelector('#f_name').value.trim();
+    if (!name) {
+      dlg.querySelector('#fErr').innerHTML = `<div class="alert err">اسم المجلد مطلوب.</div>`;
+      return;
+    }
+    const { data, error } = await sb.rpc('create_folder', {
+      p_name: name,
+      p_parent_id: current.id,
+      p_department_id: null,
+      p_description: dlg.querySelector('#f_desc').value.trim() || null,
+    });
+    if (error) {
+      dlg.querySelector('#fErr').innerHTML = `<div class="alert err">${esc(error.message)}</div>`;
+      return;
+    }
+    close();
+    toast('أُنشئ المجلد.', 'ok');
+    await loadFolders();
+    renderShellHtml();
+    await openFolder(data.id);
+  };
+}
+
+/* ------------------------------------------------------------------
+   صلاحيات المجلد
+   ------------------------------------------------------------------ */
+
+async function openPermissions() {
+  const [perms, roles, depts] = await Promise.all([
+    sb.from('folder_permissions')
+      .select('id,role_id,department_id,user_id,can_view,can_upload,can_download,can_manage')
+      .eq('folder_id', current.id),
+    sb.from('roles').select('id,key,name_ar').order('rank'),
+    sb.from('departments').select('id,name_ar').order('sort_order'),
+  ]);
+
+  const roleName = (id) => roles.data?.find((r) => r.id === id)?.name_ar ?? '—';
+  const deptName = (id) => depts.data?.find((d) => d.id === id)?.name_ar ?? '—';
+
+  const rowsHtml = (perms.data ?? []).map((p) => `
+    <div class="vrow" data-perm="${esc(p.id)}">
+      <span style="flex:1">
+        <b>${p.role_id ? esc(roleName(p.role_id)) : p.department_id ? esc(deptName(p.department_id)) : 'عضوة بعينها'}</b>
+        <div class="small muted">${p.role_id ? 'دور' : p.department_id ? 'إدارة' : 'استثناء فردي'}</div>
+      </span>
+      <span class="small" style="display:flex;gap:10px">
+        ${p.can_view ? '<span class="badge ok">مشاهدة</span>' : ''}
+        ${p.can_download ? '<span class="badge ok">تحميل</span>' : ''}
+        ${p.can_upload ? '<span class="badge warn">رفع</span>' : ''}
+        ${p.can_manage ? '<span class="badge warn">إدارة</span>' : ''}
+      </span>
+      <button class="btn btn-ghost btn-sm" data-act="rm">${ICONS.trash}</button>
+    </div>`).join('');
+
+  const dlg = document.createElement('dialog');
+  dlg.className = 'modal wide';
+  dlg.innerHTML = `
+    <div class="m-head"><h3>صلاحيات: ${esc(current.name)}</h3>
+      <button class="icon-btn" id="pClose" aria-label="إغلاق">${ICONS.x}</button></div>
+    <div class="m-body">
+      <div id="pErr"></div>
+      <p class="small muted" style="margin:0 0 12px">
+        هذه الصلاحيات تُطبَّق في قاعدة البيانات نفسها، لا بإخفاء الأزرار.
+        وترثها المجلدات الفرعية. عضوات الإدارة المالكة يرون ويحمّلون افتراضيًا.
+      </p>
+      <div id="pList">${rowsHtml || '<p class="small muted">لا استثناءات صريحة على هذا المجلد.</p>'}</div>
+      <div class="sep" style="margin:14px 0"></div>
+      <b class="small">إضافة استثناء</b>
+      <div class="col-2" style="margin-top:8px">
+        <div class="field">
+          <label for="p_kind">لمن</label>
+          <div class="select-wrap"><select class="select" id="p_kind">
+            <option value="role">دور</option>
+            <option value="department">إدارة</option>
+          </select></div>
+        </div>
+        <div class="field">
+          <label for="p_subject">الجهة</label>
+          <div class="select-wrap"><select class="select" id="p_subject"></select></div>
+        </div>
+      </div>
+      <div class="row" style="gap:14px;flex-wrap:wrap">
+        <label class="small"><input type="checkbox" id="c_view" checked> مشاهدة</label>
+        <label class="small"><input type="checkbox" id="c_download" checked> تحميل</label>
+        <label class="small"><input type="checkbox" id="c_upload"> رفع</label>
+        <label class="small"><input type="checkbox" id="c_manage"> إدارة</label>
+      </div>
+    </div>
+    <div class="m-foot">
+      <button class="btn btn-primary" id="pAdd">إضافة</button>
+      <button class="btn btn-ghost" id="pDone">إغلاق</button>
+    </div>`;
+  document.body.append(dlg);
+  dlg.showModal();
+
+  const subject = dlg.querySelector('#p_subject');
+  const fillSubjects = () => {
+    const kind = dlg.querySelector('#p_kind').value;
+    const src = kind === 'role' ? (roles.data ?? []) : (depts.data ?? []);
+    subject.innerHTML = src.map((x) => `<option value="${esc(x.id)}">${esc(x.name_ar)}</option>`).join('');
+  };
+  fillSubjects();
+  dlg.querySelector('#p_kind').onchange = fillSubjects;
+
+  const close = () => { dlg.close(); dlg.remove(); };
+  dlg.querySelector('#pClose').onclick = close;
+  dlg.querySelector('#pDone').onclick = async () => {
+    close(); await loadFolders(); renderShellHtml(); await openFolder(current.id);
+  };
+
+  dlg.querySelector('#pAdd').onclick = async () => {
+    const kind = dlg.querySelector('#p_kind').value;
+    const row = {
+      folder_id: current.id,
+      role_id: kind === 'role' ? subject.value : null,
+      department_id: kind === 'department' ? subject.value : null,
+      user_id: null,
+      can_view: dlg.querySelector('#c_view').checked,
+      can_download: dlg.querySelector('#c_download').checked,
+      can_upload: dlg.querySelector('#c_upload').checked,
+      can_manage: dlg.querySelector('#c_manage').checked,
+    };
+    const { error } = await sb.from('folder_permissions').insert(row);
+    if (error) {
+      dlg.querySelector('#pErr').innerHTML = `<div class="alert err">${esc(error.message)}</div>`;
+      return;
+    }
+    close();
+    toast('أُضيف الاستثناء.', 'ok');
+    await loadFolders(); renderShellHtml(); await openFolder(current.id);
+  };
+
+  dlg.querySelector('#pList').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-act="rm"]');
+    if (!b) return;
+    const id = b.closest('[data-perm]').dataset.perm;
+    const ok = await confirmDialog('حذف الاستثناء',
+      'سيفقد أصحابه ما منحه هذا الصف. لا يُحذف أي ملف.', true);
+    if (!ok) return;
+    const { error } = await sb.from('folder_permissions').delete().eq('id', id);
+    if (error) { toast(error.message, 'err'); return; }
+    b.closest('[data-perm]').remove();
+    toast('حُذف الاستثناء.', 'ok');
+  });
+}
+
+/* ------------------------------------------------------------------
+   البداية
+   ------------------------------------------------------------------ */
+
+try {
+  await loadFolders();
+  renderShellHtml();
+  const first = roots()[0];
+  if (first) await openFolder(first.id);
+  else $('#pane').innerHTML = emptyBlock(
+    'لا توجد مجلدات ظاهرة لك',
+    'لم تُمنح لك صلاحية على أي مجلد بعد. راجعي إدارة المبادرة.');
+} catch (e) {
+  $('#wrap').innerHTML = errorBlock(e);
+}
+</script>
+
+</body>
+</html>

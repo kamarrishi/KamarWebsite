@@ -1,0 +1,634 @@
+﻿<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>الجداول والخطط | وَنَس</title>
+<link rel="icon" href="../../images/favicon-64.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/portal.css">
+<style>
+  .filters { display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; margin-bottom:18px }
+  .filters .field { margin:0 }
+  .filters .input, .filters select { min-width:150px }
+  .sch { background:var(--surface); border:1px solid var(--line); border-radius:13px;
+         padding:16px; margin-bottom:14px }
+  .sch > header { display:flex; flex-wrap:wrap; gap:10px; align-items:baseline }
+  .sch h3 { margin:0; font-size:15.5px; color:var(--brown) }
+  .sch .meta { font-size:12.5px; color:var(--brown-3) }
+  .sch .tools { margin-inline-start:auto; display:flex; gap:7px; flex-wrap:wrap }
+  .gridtbl { width:100%; border-collapse:collapse; margin-top:12px; font-size:13.5px }
+  .gridtbl th, .gridtbl td { border:1px solid var(--line); padding:7px 9px; text-align:start }
+  .gridtbl th { background:var(--bg-2); color:var(--brown); font-weight:600 }
+  .gridtbl td[contenteditable="true"]:focus { outline:2px solid var(--accent); outline-offset:-2px }
+  .gridtbl .rm { width:34px; text-align:center }
+  .vrow { display:flex; align-items:center; gap:10px; padding:9px 0; border-bottom:1px solid var(--line) }
+  .vrow:last-child { border-bottom:0 }
+  .vrow svg { width:16px; height:16px; flex:none; opacity:.7 }
+  .ed-note { font-size:12.5px; color:var(--brown-3); margin:10px 0 0 }
+</style>
+</head>
+<body>
+
+<script type="module">
+import { sb } from '../../assets/supabase.js';
+import { CONFIG } from '../../assets/config.js';
+import { requireSession, myDepartments } from '../../assets/auth.js';
+import {
+  renderShell, $, esc, fmtDate, fmtDateTime, fmtSize, timeAgo, loadingBlock,
+  emptyBlock, errorBlock, toast, confirmDialog, ICONS, can,
+} from '../../assets/ui.js';
+
+await requireSession();
+const content = await renderShell('schedules', 'الجداول والخطط');
+
+const mayManage = can('schedules.manage');
+const myDeptIds = new Set((myDepartments() ?? []).map((d) => d.id));
+
+let departments = [];
+let types = [];
+let rows = [];
+
+const F = { department: '', type: '', search: '' };
+
+/* ------------------------------------------------------------------
+   الجدول الداخلي: {columns:[], rows:[[]]}
+   ------------------------------------------------------------------
+   «جدول مُنشأ داخل الموقع» كما في المخطط — لا رفع ملف ولا تحميل برنامج.
+   يُحفظ إصدارًا كاملًا في كل مرة، فالرجوع إلى نسخة سابقة ممكن دائمًا. */
+
+const EMPTY = { columns: ['العمود الأول', 'العمود الثاني'], rows: [['', '']] };
+
+function normalize(data) {
+  if (!data || !Array.isArray(data.columns) || !data.columns.length) {
+    return structuredClone(EMPTY);
+  }
+  const cols = data.columns.map((c) => String(c ?? ''));
+  const rs = Array.isArray(data.rows) ? data.rows : [];
+  return {
+    columns: cols,
+    rows: rs.length
+      ? rs.map((r) => cols.map((_, i) => String((r ?? [])[i] ?? '')))
+      : [cols.map(() => '')],
+  };
+}
+
+function gridHtml(d, editable) {
+  return `
+    <table class="gridtbl">
+      <thead>
+        <tr>
+          ${d.columns.map((c, i) => `<th>${
+            editable
+              ? `<span contenteditable="true" data-col="${i}">${esc(c)}</span>`
+              : esc(c)
+          }</th>`).join('')}
+          ${editable ? '<th class="rm"></th>' : ''}
+        </tr>
+      </thead>
+      <tbody>
+        ${d.rows.map((r, ri) => `
+          <tr>
+            ${d.columns.map((_, ci) => `<td${
+              editable ? ` contenteditable="true" data-r="${ri}" data-c="${ci}"` : ''
+            }>${esc(r[ci] ?? '')}</td>`).join('')}
+            ${editable ? `<td class="rm"><button class="icon-btn" data-rmrow="${ri}"
+                 aria-label="حذف الصف">${ICONS.trash}</button></td>` : ''}
+          </tr>`).join('')}
+      </tbody>
+    </table>`;
+}
+
+/* قراءة الجدول من الـ DOM لا من حالة موازية: مصدر واحد للحقيقة، فلا
+   يفترق ما تراه المستخدمة عمّا يُحفظ. */
+function readGrid(box) {
+  const ths = [...box.querySelectorAll('thead [data-col]')];
+  const columns = ths.map((t) => t.textContent.trim() || 'عمود');
+  const trs = [...box.querySelectorAll('tbody tr')];
+  const rowsOut = trs.map((tr) =>
+    columns.map((_, ci) => {
+      const td = tr.querySelector(`td[data-c="${ci}"]`);
+      return (td?.textContent ?? '').trim();
+    }));
+  return { columns, rows: rowsOut };
+}
+
+/* ------------------------------------------------------------------
+   الصفحة
+   ------------------------------------------------------------------ */
+
+content.innerHTML = `
+  <div class="page-head">
+    <h2>الجداول والخطط التشغيلية</h2>
+    <p>
+      خطة كل إدارة وجداولها التشغيلية. يمكن بناء الجدول داخل البوابة نفسها
+      أو إرفاق ملف من المكتبة. <b>كل حفظ يُنشئ إصدارًا جديدًا ولا يمحو ما
+      قبله</b> — فالرجوع إلى نسخة سابقة ممكن دائمًا.
+    </p>
+  </div>
+  <div class="filters" id="filters"></div>
+  <div id="wrap">${loadingBlock()}</div>
+`;
+
+function renderFilters() {
+  const mine = departments.filter((d) => myDeptIds.has(d.id));
+  $('#filters').innerHTML = `
+    <div class="field">
+      <label for="fDept">الإدارة</label>
+      <select class="input" id="fDept">
+        <option value="">كل ما يظهر لي</option>
+        ${departments.map((d) =>
+          `<option value="${d.id}"${F.department === d.id ? ' selected' : ''}>${esc(d.name_ar)}</option>`).join('')}
+      </select>
+    </div>
+    <div class="field">
+      <label for="fType">النوع</label>
+      <select class="input" id="fType">
+        <option value="">كل الأنواع</option>
+        ${types.map((t) =>
+          `<option value="${t.id}"${F.type === t.id ? ' selected' : ''}>${esc(t.name_ar)}</option>`).join('')}
+      </select>
+    </div>
+    <div class="field">
+      <label for="fSearch">بحث</label>
+      <input class="input" type="search" id="fSearch" value="${esc(F.search)}" placeholder="عنوان الخطة…">
+    </div>
+    <div class="field" style="margin-inline-start:auto">
+      <label>&nbsp;</label>
+      <div style="display:flex; gap:8px">
+        ${mayManage && mine.length
+          ? `<button class="btn btn-primary" id="bNew">${ICONS.plus} خطة جديدة</button>` : ''}
+        <button class="btn btn-ghost" id="bReset">تصفير</button>
+      </div>
+    </div>`;
+
+  const on = (sel, key) => {
+    const n = $(sel);
+    n.addEventListener('change', () => { F[key] = n.value; load(); });
+  };
+  on('#fDept', 'department');
+  on('#fType', 'type');
+
+  let t;
+  $('#fSearch').addEventListener('input', (e) => {
+    clearTimeout(t);
+    t = setTimeout(() => { F.search = e.target.value.trim(); load(); }, 300);
+  });
+  $('#bReset').addEventListener('click', () => {
+    Object.assign(F, { department: '', type: '', search: '' });
+    renderFilters(); load();
+  });
+  if (mayManage && mine.length) $('#bNew').addEventListener('click', newSchedule);
+}
+
+async function load() {
+  const wrap = $('#wrap');
+  wrap.innerHTML = loadingBlock();
+  const { data, error } = await sb.rpc('list_schedules', {
+    p_department: F.department || null,
+    p_type:       F.type || null,
+    p_search:     F.search || null,
+  });
+  if (error) { wrap.innerHTML = errorBlock('تعذّر تحميل الخطط', error.message); return; }
+  rows = data ?? [];
+  render();
+}
+
+function render() {
+  const wrap = $('#wrap');
+  if (!rows.length) {
+    wrap.innerHTML = emptyBlock('لا خطط',
+      mayManage ? 'ابدئي بإنشاء خطة لإدارتك.' : 'لم تُنشأ خطط في نطاق صلاحيتك بعد.');
+    return;
+  }
+
+  wrap.innerHTML = rows.map((s) => `
+    <section class="sch" data-id="${s.id}">
+      <header>
+        <div>
+          <h3>${esc(s.title)}</h3>
+          <div class="meta">
+            ${esc(s.department)}
+            ${s.schedule_type ? ` · ${esc(s.schedule_type)}` : ''}
+            ${s.period_label ? ` · ${esc(s.period_label)}` : ''}
+            ${s.period_start || s.period_end
+              ? ` · ${fmtDate(s.period_start)} ← ${fmtDate(s.period_end)}` : ''}
+          </div>
+          <div class="meta">
+            ${Number(s.versions)
+              ? `${s.versions} إصدار · الحالي ${s.current_version}${
+                  s.last_at ? ` · آخر تحديث ${timeAgo(s.last_at)}` : ''}`
+              : 'لا إصدار بعد'}
+            ${s.created_by_name ? ` · أنشأتها ${esc(s.created_by_name)}` : ''}
+          </div>
+        </div>
+        <div class="tools">
+          <button class="btn btn-ghost btn-sm" data-ver="${s.id}">${ICONS.history} الإصدارات</button>
+          ${s.can_manage ? `
+            <button class="btn btn-ghost btn-sm" data-edit="${s.id}">${ICONS.edit} تحرير الجدول</button>
+            <button class="btn btn-ghost btn-sm" data-file="${s.id}">${ICONS.upload} إرفاق ملف</button>` : ''}
+        </div>
+      </header>
+      ${s.description ? `<p class="small muted" style="margin:10px 0 0">${esc(s.description)}</p>` : ''}
+      <div data-body="${s.id}"></div>
+      ${!s.can_manage ? `<p class="ed-note">${ICONS.lock} للعرض فقط — التحرير لمن تُدير هذه الإدارة.</p>` : ''}
+    </section>`).join('');
+
+  for (const s of rows) showGrid(s.id, false);
+
+  wrap.querySelectorAll('[data-ver]').forEach((b) => { b.onclick = () => versions(b.dataset.ver); });
+  wrap.querySelectorAll('[data-edit]').forEach((b) => { b.onclick = () => showGrid(b.dataset.edit, true); });
+  wrap.querySelectorAll('[data-file]').forEach((b) => { b.onclick = () => attachFile(b.dataset.file); });
+}
+
+/* ------------------------------------------------------------------
+   عرض الجدول وتحريره في مكانه
+   ------------------------------------------------------------------ */
+
+async function showGrid(id, editable) {
+  const s = rows.find((x) => x.id === id);
+  const box = document.querySelector(`[data-body="${id}"]`);
+  if (!s || !box) return;
+
+  if (!Number(s.versions)) {
+    box.innerHTML = `<p class="small muted" style="margin:10px 0 0">
+      الخطة فارغة. ${s.can_manage ? 'ابدئي بتحرير الجدول أو إرفاق ملف.' : ''}</p>`;
+    if (editable) box.innerHTML = '';
+    else return;
+  }
+
+  // الإصدار الحالي: جدول داخلي أو ملف
+  box.innerHTML = loadingBlock();
+  const { data: v, error } = await sb.from('schedule_versions')
+    .select('version_no, storage_path, inline_data, note, created_at, uploader:profiles(full_name)')
+    .eq('schedule_id', id).order('version_no', { ascending: false }).limit(1).maybeSingle();
+
+  if (error) { box.innerHTML = errorBlock('تعذّر تحميل الإصدار', error.message); return; }
+
+  if (!editable) {
+    if (!v) { box.innerHTML = `<p class="small muted" style="margin:10px 0 0">الخطة فارغة.</p>`; return; }
+    if (v.inline_data) {
+      box.innerHTML = gridHtml(normalize(v.inline_data), false)
+        + `<p class="ed-note">إصدار ${v.version_no}${
+            v.uploader?.full_name ? ` · ${esc(v.uploader.full_name)}` : ''} · ${fmtDateTime(v.created_at)}${
+            v.note ? ` · ${esc(v.note)}` : ''}</p>`;
+    } else if (v.storage_path) {
+      box.innerHTML = `
+        <div class="vrow" style="margin-top:10px">
+          ${ICONS.file}
+          <div style="flex:1">
+            <div>ملف مرفق — إصدار ${v.version_no}</div>
+            <div class="small muted">${fmtDateTime(v.created_at)}${
+              v.note ? ` · ${esc(v.note)}` : ''}</div>
+          </div>
+          <button class="btn btn-ghost btn-sm" data-dlpath="${esc(v.storage_path)}">تحميل</button>
+        </div>`;
+      box.querySelector('[data-dlpath]').onclick = (e) => downloadPath(e.target.dataset.dlpath);
+    }
+    return;
+  }
+
+  /* وضع التحرير */
+  const d = normalize(v?.inline_data);
+  box.innerHTML = `
+    <div id="e_${id}">
+      <div class="alert" id="eErr_${id}" style="display:none"></div>
+      ${gridHtml(d, true)}
+      <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; align-items:center">
+        <button class="btn btn-ghost btn-sm" data-addrow="${id}">${ICONS.plus} صف</button>
+        <button class="btn btn-ghost btn-sm" data-addcol="${id}">${ICONS.plus} عمود</button>
+        <input class="input" id="eNote_${id}" placeholder="ملاحظة الإصدار (اختيارية)"
+               style="max-width:260px; margin-inline-start:auto">
+        <button class="btn btn-primary btn-sm" data-save="${id}">حفظ إصدارًا جديدًا</button>
+        <button class="btn btn-ghost btn-sm" data-cancel="${id}">إلغاء</button>
+      </div>
+      <p class="ed-note">
+        الحفظ لا يستبدل الإصدار الحالي، بل يضيف إصدارًا رقمه
+        ${(Number(s.current_version) || 0) + 1}. ورقم الإصدار يحسبه الخادم لا المتصفح.
+      </p>
+    </div>`;
+
+  const wire = () => {
+    box.querySelector(`[data-addrow="${id}"]`).onclick = () => {
+      const cur = readGrid(box);
+      cur.rows.push(cur.columns.map(() => ''));
+      redraw(cur);
+    };
+    box.querySelector(`[data-addcol="${id}"]`).onclick = () => {
+      const cur = readGrid(box);
+      cur.columns.push(`عمود ${cur.columns.length + 1}`);
+      cur.rows = cur.rows.map((r) => [...r, '']);
+      redraw(cur);
+    };
+    box.querySelectorAll('[data-rmrow]').forEach((b) => {
+      b.onclick = () => {
+        const cur = readGrid(box);
+        if (cur.rows.length <= 1) { toast('لا يمكن حذف آخر صف.', 'warn'); return; }
+        cur.rows.splice(Number(b.dataset.rmrow), 1);
+        redraw(cur);
+      };
+    });
+    box.querySelector(`[data-cancel="${id}"]`).onclick = () => showGrid(id, false);
+    box.querySelector(`[data-save="${id}"]`).onclick = () => saveGrid(id, box);
+  };
+
+  const redraw = (cur) => {
+    const note = box.querySelector(`#eNote_${id}`).value;
+    const tbl = box.querySelector('.gridtbl');
+    tbl.outerHTML = gridHtml(cur, true);
+    box.querySelector(`#eNote_${id}`).value = note;
+    wire();
+  };
+
+  wire();
+}
+
+async function saveGrid(id, box) {
+  const data = readGrid(box);
+  const err = box.querySelector(`#eErr_${id}`);
+  const fail = (m) => { err.className = 'alert err'; err.style.display = ''; err.textContent = m; };
+
+  if (!data.columns.length) { fail('الجدول يحتاج عمودًا واحدًا على الأقل.'); return; }
+  if (data.rows.every((r) => r.every((c) => !c))) {
+    fail('الجدول فارغ — املئي خانةً واحدة على الأقل.');
+    return;
+  }
+
+  const { error } = await sb.rpc('save_schedule_version', {
+    p_schedule: id,
+    p_storage_path: null,
+    p_inline_data: data,
+    p_note: box.querySelector(`#eNote_${id}`).value.trim() || null,
+  });
+  if (error) { fail(error.message); return; }
+
+  toast('حُفظ إصدار جديد.', 'ok');
+  await load();
+}
+
+/* ------------------------------------------------------------------
+   إرفاق ملف من المكتبة
+   ------------------------------------------------------------------
+   لا رفع جديد هنا: الملف يُرفع من المكتبة حيث سياسات المجلدات والإصدارات
+   مطبَّقة، ثم تشير إليه الخطة. بابٌ واحد للتخزين أسلم من بابين.  */
+
+async function attachFile(id) {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'modal';
+  dlg.innerHTML = `
+    <div class="m-head"><h3>إرفاق ملف بالخطة</h3>
+      <button class="icon-btn" id="aClose" aria-label="إغلاق">${ICONS.x}</button></div>
+    <div class="m-body">
+      <div id="aErr"></div>
+      <p class="small muted" style="margin-top:0">
+        لا تظهر هنا إلا ملفات المجلدات المصرَّح لكِ بها. ولو مرّر أحدٌ مسار
+        ملف خارج نطاقه، ترفضه القاعدة لا الواجهة.
+      </p>
+      <div id="aList">${loadingBlock()}</div>
+    </div>
+    <div class="m-foot"><button class="btn btn-ghost btn-sm" id="aCancel">إغلاق</button></div>`;
+  document.body.append(dlg);
+  dlg.showModal();
+  const close = () => { dlg.close(); dlg.remove(); };
+  dlg.querySelector('#aClose').onclick = close;
+  dlg.querySelector('#aCancel').onclick = close;
+
+  const { data, error } = await sb.from('files')
+    .select('id,name,size_bytes,current_version')
+    .eq('is_archived', false).order('name').limit(200);
+
+  const list = dlg.querySelector('#aList');
+  if (error) { list.innerHTML = errorBlock('تعذّر تحميل الملفات', error.message); return; }
+  if (!data?.length) { list.innerHTML = `<p class="muted small">لا ملفات متاحة لكِ.</p>`; return; }
+
+  list.innerHTML = data.map((f) => `
+    <div class="vrow">
+      ${ICONS.file}
+      <div style="flex:1">
+        <div>${esc(f.name)}</div>
+        <div class="small muted">${fmtSize(f.size_bytes)} · إصدار ${f.current_version}</div>
+      </div>
+      <button class="btn btn-ghost btn-sm" data-pick="${f.id}">إرفاق</button>
+    </div>`).join('');
+
+  list.querySelectorAll('[data-pick]').forEach((b) => {
+    b.onclick = async () => {
+      const { data: v, error: e1 } = await sb.from('file_versions')
+        .select('storage_path').eq('file_id', b.dataset.pick)
+        .order('version_no', { ascending: false }).limit(1).maybeSingle();
+      if (e1 || !v) {
+        dlg.querySelector('#aErr').innerHTML = `<div class="alert err">تعذّر تحديد الملف.</div>`;
+        return;
+      }
+      const { error: e2 } = await sb.rpc('save_schedule_version', {
+        p_schedule: id, p_storage_path: v.storage_path,
+        p_inline_data: null, p_note: 'ملف مرفق من المكتبة',
+      });
+      if (e2) {
+        dlg.querySelector('#aErr').innerHTML = `<div class="alert err">${esc(e2.message)}</div>`;
+        return;
+      }
+      close();
+      toast('أُرفق الملف إصدارًا جديدًا.', 'ok');
+      await load();
+    };
+  });
+}
+
+async function downloadPath(path) {
+  const { data, error } = await sb.storage.from('wanas-files')
+    .createSignedUrl(path, CONFIG.SIGNED_URL_TTL);
+  if (error) { toast(error.message, 'error'); return; }
+  window.open(data.signedUrl, '_blank', 'noopener');
+}
+
+/* ------------------------------------------------------------------
+   الإصدارات والرجوع
+   ------------------------------------------------------------------ */
+
+async function versions(id) {
+  const s = rows.find((x) => x.id === id);
+  const dlg = document.createElement('dialog');
+  dlg.className = 'modal wide';
+  dlg.innerHTML = `
+    <div class="m-head"><h3>إصدارات: ${esc(s?.title ?? '')}</h3>
+      <button class="icon-btn" id="vClose" aria-label="إغلاق">${ICONS.x}</button></div>
+    <div class="m-body">
+      <div id="vErr"></div>
+      <p class="small muted" style="margin-top:0">
+        كل إصدار محفوظ كما كان. الرجوع لا يحذف شيئًا — ينسخ الإصدار المختار
+        إصدارًا جديدًا في أعلى السلسلة، فيبقى الأثر كاملًا.
+      </p>
+      <div id="vList">${loadingBlock()}</div>
+    </div>
+    <div class="m-foot"><button class="btn btn-ghost btn-sm" id="vCancel">إغلاق</button></div>`;
+  document.body.append(dlg);
+  dlg.showModal();
+  const close = () => { dlg.close(); dlg.remove(); };
+  dlg.querySelector('#vClose').onclick = close;
+  dlg.querySelector('#vCancel').onclick = close;
+
+  const { data, error } = await sb.from('schedule_versions')
+    .select('id,version_no,storage_path,inline_data,note,created_at, uploader:profiles(full_name)')
+    .eq('schedule_id', id).order('version_no', { ascending: false });
+
+  const list = dlg.querySelector('#vList');
+  if (error) { list.innerHTML = errorBlock('تعذّر تحميل الإصدارات', error.message); return; }
+  if (!data?.length) { list.innerHTML = `<p class="muted small">لا إصدارات بعد.</p>`; return; }
+
+  list.innerHTML = data.map((v, i) => `
+    <div class="vrow">
+      ${v.inline_data ? ICONS.schedules : ICONS.file}
+      <div style="flex:1">
+        <div>إصدار ${v.version_no}${i === 0 ? ' <span class="muted">(الحالي)</span>' : ''}
+          ${v.inline_data
+            ? `<span class="small muted">· جدول داخلي (${
+                (v.inline_data.rows ?? []).length} صف)</span>`
+            : '<span class="small muted">· ملف</span>'}</div>
+        <div class="small muted">
+          ${esc(v.uploader?.full_name ?? '—')} · ${fmtDateTime(v.created_at)}${
+            v.note ? ` · ${esc(v.note)}` : ''}
+        </div>
+      </div>
+      ${v.storage_path ? `<button class="btn btn-ghost btn-sm"
+          data-dl="${esc(v.storage_path)}">تحميل</button>` : ''}
+      ${s?.can_manage && i > 0
+        ? `<button class="btn btn-ghost btn-sm" data-restore="${v.id}">الرجوع إليه</button>` : ''}
+    </div>`).join('');
+
+  list.querySelectorAll('[data-dl]').forEach((b) => {
+    b.onclick = () => downloadPath(b.dataset.dl);
+  });
+
+  list.querySelectorAll('[data-restore]').forEach((b) => {
+    b.onclick = async () => {
+      const v = data.find((x) => x.id === b.dataset.restore);
+      const ok = await confirmDialog('الرجوع إلى إصدار سابق',
+        `سيُنسخ الإصدار ${v.version_no} إصدارًا جديدًا في أعلى السلسلة. `
+        + 'لن يُحذف أي إصدار.');
+      if (!ok) return;
+
+      const { error: e } = await sb.rpc('save_schedule_version', {
+        p_schedule: id,
+        p_storage_path: v.storage_path,
+        p_inline_data: v.inline_data,
+        p_note: `رجوع إلى الإصدار ${v.version_no}`,
+      });
+      if (e) {
+        dlg.querySelector('#vErr').innerHTML = `<div class="alert err">${esc(e.message)}</div>`;
+        return;
+      }
+      close();
+      toast('رجعت الخطة إلى الإصدار المختار — كإصدار جديد.', 'ok');
+      await load();
+    };
+  });
+}
+
+/* ------------------------------------------------------------------
+   خطة جديدة
+   ------------------------------------------------------------------ */
+
+function newSchedule() {
+  const mine = departments.filter((d) => myDeptIds.has(d.id));
+  const dlg = document.createElement('dialog');
+  dlg.className = 'modal';
+  dlg.innerHTML = `
+    <div class="m-head"><h3>خطة جديدة</h3>
+      <button class="icon-btn" id="nClose" aria-label="إغلاق">${ICONS.x}</button></div>
+    <div class="m-body">
+      <div id="nErr"></div>
+      <div class="field">
+        <label for="s_title">عنوان الخطة *</label>
+        <input class="input" id="s_title" maxlength="200" placeholder="خطة السوشيال ميديا — يناير ٢٠٢٧">
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label for="s_dept">الإدارة *</label>
+          <select class="input" id="s_dept">
+            ${mine.map((d) => `<option value="${d.id}">${esc(d.name_ar)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field">
+          <label for="s_type">النوع</label>
+          <select class="input" id="s_type">
+            <option value="">— بلا نوع —</option>
+            ${types.map((t) => `<option value="${t.id}">${esc(t.name_ar)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field">
+          <label for="s_label">تسمية الفترة</label>
+          <input class="input" id="s_label" placeholder="يناير ٢٠٢٧">
+        </div>
+        <div class="field">
+          <label for="s_from">من</label>
+          <input class="input" type="date" id="s_from">
+        </div>
+        <div class="field">
+          <label for="s_to">إلى</label>
+          <input class="input" type="date" id="s_to">
+        </div>
+      </div>
+      <div class="field">
+        <label for="s_desc">وصف</label>
+        <textarea class="input" id="s_desc" rows="2"></textarea>
+      </div>
+    </div>
+    <div class="m-foot">
+      <button class="btn btn-primary" id="sSave">إنشاء</button>
+      <button class="btn btn-ghost" id="sCancel">إلغاء</button>
+    </div>`;
+  document.body.append(dlg);
+  dlg.showModal();
+  dlg.querySelector('#s_title').focus();
+
+  const close = () => { dlg.close(); dlg.remove(); };
+  const fail = (m) => { dlg.querySelector('#nErr').innerHTML = `<div class="alert err">${esc(m)}</div>`; };
+  dlg.querySelector('#nClose').onclick = close;
+  dlg.querySelector('#sCancel').onclick = close;
+
+  dlg.querySelector('#sSave').onclick = async () => {
+    const title = dlg.querySelector('#s_title').value.trim();
+    if (!title) { fail('العنوان مطلوب.'); return; }
+    const from = dlg.querySelector('#s_from').value || null;
+    const to = dlg.querySelector('#s_to').value || null;
+    if (from && to && from > to) { fail('بداية الفترة بعد نهايتها.'); return; }
+
+    const { error } = await sb.rpc('create_schedule', {
+      p_title: title,
+      p_department: dlg.querySelector('#s_dept').value,
+      p_type: dlg.querySelector('#s_type').value || null,
+      p_period_label: dlg.querySelector('#s_label').value.trim() || null,
+      p_period_start: from,
+      p_period_end: to,
+      p_description: dlg.querySelector('#s_desc').value.trim() || null,
+    });
+    if (error) { fail(error.message); return; }
+    close();
+    toast('أُنشئت الخطة. ابدئي بتحرير جدولها.', 'ok');
+    await load();
+  };
+}
+
+/* ------------------------------------------------------------------
+   الإقلاع — في آخر الوحدة: const لا يُرفَع كما تُرفَع الدوال
+   ------------------------------------------------------------------ */
+
+const [d, t] = await Promise.all([
+  sb.from('departments').select('id,name_ar').eq('is_active', true).order('sort_order'),
+  sb.from('schedule_types').select('id,name_ar').eq('is_active', true).order('sort_order'),
+]);
+if (d.error) {
+  $('#wrap').innerHTML = errorBlock('تعذّر تحميل الإدارات', d.error.message);
+} else {
+  departments = d.data ?? [];
+  types = t.error ? [] : (t.data ?? []);
+  renderFilters();
+  await load();
+}
+</script>
+
+</body>
+</html>

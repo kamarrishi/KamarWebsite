@@ -1,0 +1,308 @@
+﻿<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>سجل العمليات | وَنَس</title>
+<link rel="icon" href="../../images/favicon-64.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/portal.css">
+<style>
+  .filters { display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; margin-bottom:18px }
+  .filters .field { margin:0 }
+  .filters .input { min-width:145px }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr));
+           gap:12px; margin-bottom:20px }
+  .tile { background:var(--surface); border:1px solid var(--line);
+          border-radius:13px; padding:14px }
+  .tile b { display:block; font-size:24px; color:var(--brown); line-height:1.35 }
+  .tile span { font-size:12.5px; color:var(--brown-3) }
+  td.act { white-space:nowrap }
+  .dot { display:inline-block; width:7px; height:7px; border-radius:99px;
+         margin-inline-end:6px; vertical-align:middle }
+  .det { font-family:ui-monospace,monospace; font-size:11.5px; color:var(--brown-3);
+         white-space:pre-wrap; word-break:break-word; margin:4px 0 0 }
+  .pager { display:flex; gap:9px; align-items:center; justify-content:center;
+           margin-top:18px; flex-wrap:wrap }
+</style>
+</head>
+<body>
+
+<script type="module">
+import { sb } from '../../assets/supabase.js';
+import { requireSession } from '../../assets/auth.js';
+import {
+  renderShell, $, esc, fmtNum, fmtDate, fmtDateTime, timeAgo, loadingBlock,
+  emptyBlock, errorBlock, toast, ICONS, can,
+} from '../../assets/ui.js';
+
+await requireSession();
+const content = await renderShell('audit', 'سجل العمليات');
+
+if (!can('audit.view')) {
+  content.innerHTML = `
+    <div class="page-head"><h2>سجل العمليات</h2></div>
+    <div class="alert err">
+      <b>${ICONS.lock} لا تملكين صلاحية الاطّلاع على السجل</b>
+      هذه الصفحة لمن تملك <code>audit.view</code>. والقاعدة ترفض القراءة
+      أيضًا، لا هذه الرسالة وحدها.
+    </div>`;
+  throw new Error('no-audit-perm');
+}
+
+const PAGE = 50;
+
+// ألوانُ الفعل: الحذف يُميَّز بصريًّا لأنه ما يُبحث عنه أولًا
+const COLOR = (a) => {
+  const s = String(a ?? '');
+  if (s.includes('delete') || s.includes('remove')) return '#9c4a2f';
+  if (s.includes('approve') || s.includes('create') || s.includes('upload')) return '#5c7d4f';
+  if (s.includes('download') || s.includes('export')) return '#b5793f';
+  if (s.startsWith('auth')) return '#6b7f99';
+  return 'var(--accent)';
+};
+
+const ACTION_AR = {
+  'auth.login': 'تسجيل دخول', 'auth.logout': 'تسجيل خروج',
+  'report.transition': 'انتقال تقرير', 'file.download': 'تحميل ملف',
+  'file.upload': 'رفع ملف', 'folder.create': 'إنشاء مجلد',
+  'circle.progress': 'تسجيل جلسات', 'schedule.version': 'إصدار خطة',
+  'export': 'تصدير بيانات', 'user.create': 'إنشاء حساب',
+  'user.suspend': 'إيقاف حساب', 'user.activate': 'تفعيل حساب',
+};
+const actionName = (a) => ACTION_AR[a] ?? a;
+
+let rows = [];
+let total = 0;
+let page = 0;
+let actions = [];
+let team = [];
+const F = { action: '', entity: '', actor: '', from: '', to: '', search: '' };
+
+content.innerHTML = `
+  <div class="page-head">
+    <h2>سجل العمليات</h2>
+    <p>
+      كل دخول وتعديل وحذف ورفع وتحميل واعتماد وتصدير، باسم من قامت به
+      ووقته. السجل <strong>لا يُكتب ولا يُعدَّل ولا يُحذف من البوابة</strong>:
+      لا سياسةَ كتابةٍ عليه في القاعدة أصلًا، ولا تملك الواجهةُ صلاحية
+      الإدراج. يُكتب من داخل القاعدة وحدها.
+    </p>
+  </div>
+  <div class="filters" id="filters"></div>
+  <div id="sum"></div>
+  <div id="wrap">${loadingBlock()}</div>
+`;
+
+/* ------------------------------------------------------------------ */
+
+function renderFilters() {
+  $('#filters').innerHTML = `
+    <div class="field">
+      <label for="fAction">الفعل</label>
+      <select class="input" id="fAction">
+        <option value="">كل الأفعال</option>
+        ${actions.map((a) => `<option value="${esc(a)}"${
+          F.action === a ? ' selected' : ''}>${esc(actionName(a))}</option>`).join('')}
+      </select>
+    </div>
+    <div class="field">
+      <label for="fActor">المنفِّذة</label>
+      <select class="input" id="fActor">
+        <option value="">الجميع</option>
+        ${team.map((p) => `<option value="${p.id}"${
+          F.actor === p.id ? ' selected' : ''}>${esc(p.full_name)}</option>`).join('')}
+      </select>
+    </div>
+    <div class="field">
+      <label for="fFrom">من</label>
+      <input class="input" type="date" id="fFrom" value="${esc(F.from)}">
+    </div>
+    <div class="field">
+      <label for="fTo">إلى</label>
+      <input class="input" type="date" id="fTo" value="${esc(F.to)}">
+    </div>
+    <div class="field">
+      <label for="fSearch">بحث</label>
+      <input class="input" type="search" id="fSearch" value="${esc(F.search)}"
+             placeholder="الوصف أو الاسم…">
+    </div>
+    <div class="field" style="margin-inline-start:auto">
+      <label>&nbsp;</label>
+      <div style="display:flex; gap:7px">
+        <button class="btn btn-ghost btn-sm" id="bXlsx">${ICONS.download} Excel</button>
+        <button class="btn btn-ghost btn-sm" id="bReset">تصفير</button>
+      </div>
+    </div>`;
+
+  const on = (sel, key) => {
+    $(sel).addEventListener('change', (e) => { F[key] = e.target.value; page = 0; load(); });
+  };
+  on('#fAction', 'action'); on('#fActor', 'actor');
+  on('#fFrom', 'from'); on('#fTo', 'to');
+
+  let t;
+  $('#fSearch').addEventListener('input', (e) => {
+    clearTimeout(t);
+    t = setTimeout(() => { F.search = e.target.value.trim(); page = 0; load(); }, 300);
+  });
+  $('#bReset').addEventListener('click', () => {
+    Object.assign(F, { action: '', entity: '', actor: '', from: '', to: '', search: '' });
+    page = 0; renderFilters(); load();
+  });
+  $('#bXlsx').addEventListener('click', () => exportIt());
+}
+
+async function load() {
+  const wrap = $('#wrap');
+  wrap.innerHTML = loadingBlock();
+
+  const [list, sum] = await Promise.all([
+    sb.rpc('list_audit', {
+      p_action: F.action || null,
+      p_entity: F.entity || null,
+      p_actor: F.actor || null,
+      p_from: F.from || null,
+      p_to: F.to || null,
+      p_search: F.search || null,
+      p_limit: PAGE,
+      p_offset: page * PAGE,
+    }),
+    sb.rpc('audit_summary', { p_from: F.from || null, p_to: F.to || null }),
+  ]);
+
+  if (list.error) { wrap.innerHTML = errorBlock('تعذّر قراءة السجل', list.error); return; }
+  rows = list.data ?? [];
+  total = Number(rows[0]?.total_count ?? 0);
+  renderSummary(sum.error ? null : sum.data);
+  render();
+}
+
+function renderSummary(s) {
+  if (!s) { $('#sum').innerHTML = ''; return; }
+  $('#sum').innerHTML = `
+    <div class="tiles">
+      <div class="tile"><b>${fmtNum(s.total)}</b><span>عملية في المدة</span></div>
+      <div class="tile"><b>${fmtNum(s.actors)}</b><span>منفِّذة</span></div>
+      <div class="tile"><b>${fmtNum(s.logins)}</b><span>دخول وخروج</span></div>
+      <div class="tile"><b>${fmtNum(s.downloads)}</b><span>تحميل ملف</span></div>
+      <div class="tile"><b>${s.last_at ? esc(timeAgo(s.last_at)) : '—'}</b>
+        <span>آخر عملية</span></div>
+    </div>`;
+}
+
+function render() {
+  const wrap = $('#wrap');
+  if (!rows.length) {
+    wrap.innerHTML = emptyBlock('لا عمليات مطابقة', 'جرّبي توسيع المدة أو تصفير المرشّحات.');
+    return;
+  }
+
+  const pages = Math.max(1, Math.ceil(total / PAGE));
+
+  wrap.innerHTML = `
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>الوقت</th><th>المنفِّذة</th><th>الفعل</th>
+            <th>الوصف</th><th>الكيان</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rows.map((r) => `
+            <tr>
+              <td class="nowrap small" title="${esc(fmtDateTime(r.created_at))}">
+                ${esc(timeAgo(r.created_at))}
+              </td>
+              <td class="nowrap">${esc(r.actor_name ?? 'النظام')}</td>
+              <td class="act">
+                <span class="dot" style="background:${COLOR(r.action)}"></span>
+                ${esc(actionName(r.action))}
+              </td>
+              <td>
+                ${esc(r.summary ?? '—')}
+                ${r.details ? `<p class="det">${esc(JSON.stringify(r.details))}</p>` : ''}
+              </td>
+              <td class="nowrap small muted">${esc(r.entity_type ?? '—')}</td>
+            </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>
+    <div class="pager">
+      <button class="btn btn-ghost btn-sm" id="pPrev"${page === 0 ? ' disabled' : ''}>السابق</button>
+      <span class="small muted">
+        صفحة ${fmtNum(page + 1)} من ${fmtNum(pages)} · ${fmtNum(total)} عملية
+      </span>
+      <button class="btn btn-ghost btn-sm" id="pNext"${
+        page + 1 >= pages ? ' disabled' : ''}>التالي</button>
+    </div>`;
+
+  $('#pPrev').onclick = () => { if (page > 0) { page--; load(); } };
+  $('#pNext').onclick = () => { if (page + 1 < pages) { page++; load(); } };
+}
+
+/* ------------------------------------------------------------------
+   التصدير
+   ------------------------------------------------------------------ */
+
+async function exportIt() {
+  try {
+    toast('جارٍ جمع السجل…');
+
+    // يُصدَّر ما يطابق المرشّحات لا الصفحةُ المعروضة وحدها — لكن بسقف.
+    // والسقفُ من الدالة نفسها (500)، فنجمع صفحاتٍ حتى ٢٠٠٠ صف: سجلٌّ
+    // أكبر من ذلك يُضيَّق بالمرشّحات، فالتصدير ليس نسخًا احتياطيًّا.
+    const CAP = 2000, STEP = 500;
+    let all = [];
+    for (let off = 0; off < CAP; off += STEP) {
+      const { data, error } = await sb.rpc('list_audit', {
+        p_action: F.action || null, p_entity: F.entity || null,
+        p_actor: F.actor || null, p_from: F.from || null, p_to: F.to || null,
+        p_search: F.search || null, p_limit: STEP, p_offset: off,
+      });
+      if (error) throw error;
+      all = all.concat(data ?? []);
+      if (!data?.length || data.length < STEP) break;
+    }
+
+    const { toXlsx } = await import('../../assets/export.js');
+    const r = await toXlsx([{
+      name: 'سجل العمليات',
+      head: ['الوقت', 'المنفِّذة', 'الفعل', 'الوصف', 'الكيان', 'التفاصيل'],
+      body: all.map((x) => [
+        fmtDateTime(x.created_at), x.actor_name ?? 'النظام',
+        actionName(x.action), x.summary ?? '', x.entity_type ?? '',
+        x.details ? JSON.stringify(x.details) : '',
+      ]),
+    }], {
+      filename: 'سجل عمليات وَنَس', what: 'سجل العمليات',
+      from: F.from || null, to: F.to || null,
+    });
+
+    toast(`صُدِّر ${fmtNum(r.rows)} عملية${
+      all.length >= CAP ? ` (بلغ السقف ${fmtNum(CAP)} — ضيّقي المدة)` : ''}.`, 'ok');
+  } catch (e) {
+    toast(`تعذّر التصدير: ${e.message ?? e}`, 'error');
+  }
+}
+
+/* ------------------------------------------------------------------
+   الإقلاع
+   ------------------------------------------------------------------ */
+
+const [acts, ppl] = await Promise.all([
+  sb.from('audit_log').select('action').limit(1000),
+  sb.from('profiles').select('id,full_name').order('full_name'),
+]);
+actions = acts.error ? []
+  : [...new Set((acts.data ?? []).map((a) => a.action))].sort();
+team = ppl.error ? [] : (ppl.data ?? []);
+renderFilters();
+await load();
+</script>
+
+</body>
+</html>

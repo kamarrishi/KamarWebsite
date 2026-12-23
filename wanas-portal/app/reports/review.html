@@ -1,0 +1,231 @@
+﻿<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>مراجعة التقارير | وَنَس</title>
+<link rel="icon" href="../../images/favicon-64.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/portal.css">
+<style>
+  .q { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:14px; margin-bottom:22px }
+  .q .box { background:var(--surface); border:1px solid var(--line); border-radius:13px; padding:15px }
+  .q .box b { display:block; font-size:27px; color:var(--brown); line-height:1.3 }
+  .q .box span { font-size:13px; color:var(--brown-3) }
+  .q .box.hot { border-color:var(--accent) }
+  .r-title { font-weight:600 }
+  .r-title a { color:var(--brown); text-decoration:none }
+  .r-title a:hover { text-decoration:underline }
+  .waited { font-size:12.5px; color:var(--brown-3) }
+</style>
+</head>
+<body>
+
+<script type="module">
+import { sb } from '../../assets/supabase.js';
+import { requireSession } from '../../assets/auth.js';
+import {
+  renderShell, $, esc, fmtDate, fmtDateTime, timeAgo, loadingBlock, emptyBlock,
+  errorBlock, toast, statusBadge, REPORT_STATUS, ICONS, can, profile,
+} from '../../assets/ui.js';
+
+await requireSession();
+const content = await renderShell('review', 'مراجعة التقارير');
+
+const me = profile();
+const mayReview  = can('reports.review');
+const mayApprove = can('reports.approve');
+const mayArchive = can('reports.archive');
+
+content.innerHTML = `
+  <div class="page-head">
+    <h2>مراجعة التقارير</h2>
+    <p>
+      التقارير التي تنتظر خطوة منكِ. ترتيبها بالأقدم انتظارًا أولًا، فما
+      طال انتظاره يأتي في الأعلى. كل إجراء هنا يُسجَّل باسمكِ ووقته.
+    </p>
+  </div>
+  <div id="wrap">${loadingBlock()}</div>
+`;
+
+if (!mayReview && !mayApprove && !mayArchive) {
+  $('#wrap').innerHTML = emptyBlock('لا صلاحية مراجعة',
+    'هذه الصفحة لمن تملك صلاحية المراجعة أو الاعتماد أو الأرشفة.');
+} else {
+  await load();
+}
+
+/* ------------------------------------------------------------------
+   الطابور
+   ------------------------------------------------------------------ */
+
+async function load() {
+  $('#wrap').innerHTML = loadingBlock();
+
+  // ثلاثة طوابير من استدعاء واحد لكل حالة: list_reports تمرّ بسياسة
+  // القراءة نفسها، فما يظهر هنا هو ما تملك الاطّلاع عليه لا أكثر.
+  const [sub, rev, apr] = await Promise.all([
+    sb.rpc('list_reports', { p_status: 'submitted' }),
+    sb.rpc('list_reports', { p_status: 'in_review' }),
+    mayArchive ? sb.rpc('list_reports', { p_status: 'approved' }) : { data: [], error: null },
+  ]);
+
+  const err = sub.error || rev.error || apr.error;
+  if (err) { $('#wrap').innerHTML = errorBlock('تعذّر تحميل الطابور', err.message); return; }
+
+  const submitted = sub.data ?? [];
+  const inReview  = rev.data ?? [];
+  const approved  = apr.data ?? [];
+  const mineNow   = inReview.filter((r) => r.reviewer === me.full_name);
+
+  const oldest = submitted
+    .map((r) => r.submitted_at).filter(Boolean)
+    .sort()[0];
+
+  $('#wrap').innerHTML = `
+    <div class="q">
+      <div class="box${submitted.length ? ' hot' : ''}">
+        <b>${submitted.length}</b><span>بانتظار بدء المراجعة</span>
+      </div>
+      <div class="box"><b>${inReview.length}</b><span>قيد المراجعة الآن</span></div>
+      ${mayArchive ? `<div class="box"><b>${approved.length}</b><span>معتمدة تنتظر الأرشفة</span></div>` : ''}
+      <div class="box">
+        <b style="font-size:17px; padding-block:7px">${oldest ? timeAgo(oldest) : '—'}</b>
+        <span>أقدم تقرير منتظِر</span>
+      </div>
+    </div>
+
+    ${section('بانتظار بدء المراجعة', submitted, 'submitted')}
+    ${section(mineNow.length === inReview.length && inReview.length
+        ? 'قيد مراجعتي' : 'قيد المراجعة', inReview, 'in_review')}
+    ${mayArchive ? section('معتمدة — تنتظر الأرشفة', approved, 'approved') : ''}
+  `;
+
+  $('#wrap').querySelectorAll('[data-go]').forEach((b) => {
+    b.onclick = () => quickMove(b.dataset.go, b.dataset.to, b.dataset.title);
+  });
+}
+
+function section(title, rows, kind) {
+  if (!rows.length) {
+    return `
+      <div class="card" style="margin-bottom:16px">
+        <h3 style="margin:0 0 6px; font-size:15px">${esc(title)}</h3>
+        <p class="muted small" style="margin:0">لا شيء هنا.</p>
+      </div>`;
+  }
+
+  const sortKey = kind === 'submitted' ? 'submitted_at'
+                : kind === 'approved'  ? 'approved_at' : 'updated_at';
+  const sorted = [...rows].sort((a, b) =>
+    String(a[sortKey] ?? a.updated_at).localeCompare(String(b[sortKey] ?? b.updated_at)));
+
+  return `
+    <div class="card" style="margin-bottom:16px">
+      <h3 style="margin:0 0 12px; font-size:15px">${esc(title)} <span class="muted">(${rows.length})</span></h3>
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr><th>التقرير</th><th>الإدارة</th><th>الكاتبة</th>
+                <th>الفترة</th><th>منتظِر منذ</th><th></th></tr>
+          </thead>
+          <tbody>
+            ${sorted.map((r) => `
+              <tr>
+                <td>
+                  <div class="r-title"><a href="view.html?id=${r.id}">${esc(r.title)}</a></div>
+                  <div class="small muted">${esc(r.report_type ?? 'بلا نوع')}${
+                    Number(r.attachments) ? ` · ${r.attachments} مرفق` : ''}</div>
+                </td>
+                <td>${esc(r.department)}</td>
+                <td>${esc(r.author)}</td>
+                <td class="nowrap">${r.period_start || r.period_end
+                  ? `${fmtDate(r.period_start)} ← ${fmtDate(r.period_end)}`
+                  : '<span class="muted">—</span>'}</td>
+                <td class="waited nowrap">${timeAgo(r[sortKey] ?? r.updated_at)}</td>
+                <td class="nowrap">${actionsFor(r, kind)}</td>
+              </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>`;
+}
+
+function actionsFor(r, kind) {
+  const isAuthor = r.author_id === me.id;
+  const out = [];
+
+  if (kind === 'submitted' && mayReview) {
+    out.push(btn(r, 'in_review', 'بدء المراجعة', 'btn-primary'));
+  }
+  if ((kind === 'submitted' || kind === 'in_review') && mayApprove
+      && !(isAuthor && !can('reports.manage_all'))) {
+    out.push(btn(r, 'approved', 'اعتماد', 'btn-primary'));
+  }
+  if (kind === 'approved' && mayArchive) {
+    out.push(btn(r, 'archived', 'أرشفة', 'btn-ghost'));
+  }
+  // الإعادة للتعديل تحتاج سببًا مكتوبًا، فمكانها صفحة التقرير لا الطابور
+  out.push(`<a class="btn btn-ghost btn-sm" href="view.html?id=${r.id}">فتح</a>`);
+  return `<div style="display:flex; gap:6px">${out.join('')}</div>`;
+}
+
+function btn(r, to, label, cls) {
+  return `<button class="btn ${cls} btn-sm" data-go="${r.id}" data-to="${to}"
+    data-title="${esc(r.title)}">${esc(label)}</button>`;
+}
+
+/* ------------------------------------------------------------------
+   إجراء سريع من الطابور
+   ------------------------------------------------------------------ */
+
+function quickMove(reportId, to, title) {
+  const label = { in_review: 'بدء المراجعة', approved: 'اعتماد', archived: 'أرشفة' }[to] ?? to;
+
+  const dlg = document.createElement('dialog');
+  dlg.className = 'modal';
+  dlg.innerHTML = `
+    <div class="m-head"><h3>${esc(label)}</h3>
+      <button class="icon-btn" id="qClose" aria-label="إغلاق">${ICONS.x}</button></div>
+    <div class="m-body">
+      <div id="qErr"></div>
+      <p style="margin-top:0; line-height:2">${esc(title)}</p>
+      <div class="field">
+        <label for="q_note">ملاحظة (اختيارية)</label>
+        <textarea class="input" id="q_note" rows="2" placeholder="تُحفظ مع سجل الحالة"></textarea>
+      </div>
+      <p class="small muted" style="margin:0">
+        تُسجَّل الخطوة باسمكِ ووقتها، وتصل الكاتبة إشعارًا بها.
+      </p>
+    </div>
+    <div class="m-foot">
+      <button class="btn btn-primary btn-sm" id="qGo">${esc(label)}</button>
+      <button class="btn btn-ghost btn-sm" id="qCancel">إلغاء</button>
+    </div>`;
+  document.body.append(dlg);
+  dlg.showModal();
+
+  const close = () => { dlg.close(); dlg.remove(); };
+  dlg.querySelector('#qClose').onclick = close;
+  dlg.querySelector('#qCancel').onclick = close;
+
+  dlg.querySelector('#qGo').onclick = async () => {
+    const { error } = await sb.rpc('transition_report', {
+      p_report: reportId, p_to: to,
+      p_note: dlg.querySelector('#q_note').value.trim() || null,
+    });
+    if (error) {
+      dlg.querySelector('#qErr').innerHTML = `<div class="alert err">${esc(error.message)}</div>`;
+      return;
+    }
+    close();
+    toast(`${label} — تم.`, 'ok');
+    await load();
+  };
+}
+</script>
+
+</body>
+</html>

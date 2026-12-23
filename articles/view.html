@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>المكتبة المعرفية | قمر ريشي</title>
+<meta name="description" content="مقال من المكتبة المعرفية — قمر ريشي.">
+<!-- هذه الصفحة تعرض المقالات المكتوبة في جدول Google.
+     العنوان والوصف يُكتبان من المقال نفسه بعد تحميله.
+     المقالات المكتوبة كملفات HTML لها صفحاتها الخاصة ولا تمر من هنا. -->
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#faf4e6">
+<link rel="icon" type="image/png" sizes="64x64" href="../images/favicon-64.png">
+<link rel="apple-touch-icon" href="../images/apple-touch-icon.png">
+<link rel="stylesheet" href="../fonts/fonts.css">
+<link rel="stylesheet" href="../style.css">
+<script>
+  if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    document.documentElement.classList.add('js-anim');
+  }
+</script>
+</head>
+<body>
+
+<header class="site-header">
+  <a class='brand' href='../index.html'>
+    <img class="brand-mark" src="../images/logo-mark.png" alt="" width="39" height="39">
+    <span><strong>قمر ريشي</strong><small>KAMAR RISHI</small></span>
+  </a>
+  <button class="menu-toggle" id="menuToggle" aria-label="فتح القائمة" aria-expanded="false">☰</button>
+  <nav class="main-nav" id="mainNav">
+    <a href='../index.html#about'>من أنا</a>
+    <a href='../index.html#services'>الخدمات</a>
+    <a href='../index.html#initiatives'>المبادرات</a>
+    <a href='index.html'>المكتبة المعرفية</a>
+    <a class='nav-cta' href='../index.html#contact'>تواصل معي</a>
+  </nav>
+</header>
+
+<main>
+  <article class="article section">
+
+    <p class="article-back"><a class='text-link' href='index.html'><span>←</span> كل المقالات</a></p>
+
+    <header class="article-head">
+      <p class="eyebrow" id="viewSeries"></p>
+      <h1 id="viewTitle">جارٍ تحميل المقال…</h1>
+      <p class="article-sub" id="viewExcerpt"></p>
+      <p class="article-meta" id="viewMeta"></p>
+    </header>
+
+    <div class="article-body" id="viewBody"></div>
+
+    <div class="scope-note">
+      <strong>توضيح مهني</strong>
+      <p>هذا المقال للتوعية والتثقيف النفسي، وليس بديلًا عن التقييم أو العلاج. وعند الحاجة إلى رعاية إكلينيكية تكون الإحالة إلى مختص مؤهل.</p>
+    </div>
+
+    <p class="article-back article-back-end"><a class='text-link' href='index.html'><span>←</span> كل المقالات</a></p>
+
+  </article>
+</main>
+
+<footer class="site-footer">
+  <a class='brand footer-brand' href='../index.html'><img class="brand-mark" src="../images/logo-mark.png" alt="" width="32" height="32"><span><strong>قمر ريشي</strong><small>KAMAR RISHI</small></span></a>
+  <p>© <span id="year"></span> قمر ريشي. جميع الحقوق محفوظة. · تم التطوير بواسطة <a class="credit-link" href="https://wa.me/201116523706" target="_blank" rel="noopener">عمر ريشي</a></p>
+  <a href="#" class="back-top">العودة للأعلى ↑</a>
+</footer>
+
+<script src="../data/articles.js"></script>
+<script src="../script.js"></script>
+<script src="../data/articles-sheet.js"></script>
+<script src="../articles-sheet.js"></script>
+<script>
+/* يعرض المقال المطلوب في العنوان: view.html?a=<المعرف> */
+(() => {
+  const want = new URLSearchParams(location.search).get('a');
+  const titleEl = document.getElementById('viewTitle');
+  const bodyEl = document.getElementById('viewBody');
+
+  const fail = (msg) => {
+    titleEl.textContent = msg;
+    bodyEl.innerHTML =
+      '<p>يمكنك العودة إلى <a class="text-link" href="index.html">كل المقالات</a>.</p>';
+  };
+
+  if (!want) { fail('لم يُحدَّد المقال.'); return; }
+  if (typeof window.ARTICLES_SHEET_LOAD !== 'function') {
+    fail('تعذّر تحميل المقال الآن.');
+    return;
+  }
+
+  const prettyDate = (iso) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || '');
+    if (!m) return iso || '';
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    if (isNaN(d.getTime())) return iso;
+    return d.toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric' });
+  };
+
+  window.ARTICLES_SHEET_LOAD()
+    .then((list) => {
+      const a = (list || []).filter((x) => x.slug === want)[0];
+      if (!a) { fail('هذا المقال غير متاح.'); return; }
+
+      document.title = a.title + ' | قمر ريشي';
+      const desc = document.querySelector('meta[name="description"]');
+      if (desc && a.excerpt) desc.setAttribute('content', a.excerpt);
+
+      document.getElementById('viewSeries').textContent = a.series || '';
+      titleEl.textContent = a.title;
+      document.getElementById('viewExcerpt').textContent = a.excerpt || '';
+      document.getElementById('viewMeta').textContent =
+        [prettyDate(a.date), 'قمر ريشي'].filter(Boolean).join(' · ');
+
+      bodyEl.innerHTML = window.ARTICLES_SHEET_HTML(a.body);
+      if (window.REVEAL_SCAN) window.REVEAL_SCAN();
+    })
+    .catch(() => fail('تعذّر تحميل المقال الآن.'));
+})();
+</script>
+</body>
+</html>

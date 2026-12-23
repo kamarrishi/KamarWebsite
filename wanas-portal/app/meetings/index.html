@@ -1,0 +1,390 @@
+﻿<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>محاضر الاجتماعات | وَنَس</title>
+<link rel="icon" href="../../images/favicon-64.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/portal.css">
+<style>
+  .filters { display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; margin-bottom:18px }
+  .filters .field { margin:0 }
+  .filters .input { min-width:160px }
+  .mt { background:var(--surface); border:1px solid var(--line); border-radius:13px;
+        padding:18px; margin-bottom:14px }
+  .mt > header { display:flex; gap:10px; align-items:baseline; flex-wrap:wrap; margin-bottom:10px }
+  .mt h3 { margin:0; font-size:16px; color:var(--brown) }
+  .mt section { margin-top:13px }
+  .mt section > h4 { margin:0 0 5px; font-size:13px; color:var(--brown-3); font-weight:600 }
+  .mt .txt { color:var(--brown-2); line-height:1.95; white-space:pre-wrap; font-size:14.5px }
+  .mt > footer { margin-top:14px; padding-top:12px; border-top:1px solid var(--line);
+                 display:flex; gap:9px; align-items:center; flex-wrap:wrap }
+  .future { border-inline-start:4px solid var(--accent) }
+</style>
+</head>
+<body>
+
+<script type="module">
+import { sb } from '../../assets/supabase.js';
+import { requireSession, myDepartments } from '../../assets/auth.js';
+import {
+  renderShell, $, esc, fmtNum, fmtDate, fmtDateTime, timeAgo, loadingBlock,
+  emptyBlock, errorBlock, toast, confirmDialog, ICONS, can, profile,
+} from '../../assets/ui.js';
+
+await requireSession();
+const content = await renderShell('meetings', 'محاضر الاجتماعات');
+
+const myDeptIds = new Set((myDepartments() ?? []).map((d) => d.id));
+const mayAddAnywhere = can('meetings.manage_all');
+
+let departments = [];
+let team = [];
+let rows = [];
+const F = { department: '', search: '' };
+
+content.innerHTML = `
+  <div class="page-head">
+    <h2>محاضر الاجتماعات</h2>
+    <p>
+      جدول الأعمال والقرارات والمحضر، ومن حضر. تظهر لكِ اجتماعات إدارتك
+      وما حضرتِه وما أنشأتِه.
+    </p>
+    <p class="small muted">
+      ${ICONS.lock} المحضر وثيقةٌ إدارية: القرارات والتكليفات. لا تُدوَّن فيه
+      حالاتُ مشاركات ولا ما يخصّهن.
+    </p>
+  </div>
+  <div class="filters" id="filters"></div>
+  <div id="wrap">${loadingBlock()}</div>
+`;
+
+/* ------------------------------------------------------------------ */
+
+function renderFilters() {
+  const canAdd = mayAddAnywhere
+    || (can('meetings.manage') && departments.some((d) => myDeptIds.has(d.id)));
+
+  $('#filters').innerHTML = `
+    <div class="field">
+      <label for="fDept">الإدارة</label>
+      <select class="input" id="fDept">
+        <option value="">كل ما يظهر لي</option>
+        ${departments.map((d) =>
+          `<option value="${d.id}"${F.department === d.id ? ' selected' : ''}>${esc(d.name_ar)}</option>`).join('')}
+      </select>
+    </div>
+    <div class="field">
+      <label for="fSearch">بحث</label>
+      <input class="input" type="search" id="fSearch" value="${esc(F.search)}"
+             placeholder="العنوان أو القرارات…">
+    </div>
+    <div class="field" style="margin-inline-start:auto">
+      <label>&nbsp;</label>
+      <div style="display:flex; gap:8px">
+        ${canAdd ? `<button class="btn btn-primary" id="bNew">${ICONS.plus} اجتماع جديد</button>` : ''}
+        <button class="btn btn-ghost" id="bReset">تصفير</button>
+      </div>
+    </div>`;
+
+  $('#fDept').addEventListener('change', (e) => { F.department = e.target.value; load(); });
+  let t;
+  $('#fSearch').addEventListener('input', (e) => {
+    clearTimeout(t);
+    t = setTimeout(() => { F.search = e.target.value.trim(); load(); }, 300);
+  });
+  $('#bReset').addEventListener('click', () => {
+    Object.assign(F, { department: '', search: '' });
+    renderFilters(); load();
+  });
+  if (canAdd) $('#bNew').addEventListener('click', () => editMeeting(null));
+}
+
+async function load() {
+  const wrap = $('#wrap');
+  wrap.innerHTML = loadingBlock();
+  const { data, error } = await sb.rpc('list_meetings', {
+    p_department: F.department || null,
+    p_search: F.search || null,
+  });
+  if (error) { wrap.innerHTML = errorBlock('تعذّر تحميل الاجتماعات', error.message); return; }
+  rows = data ?? [];
+  render();
+}
+
+function render() {
+  const wrap = $('#wrap');
+  if (!rows.length) {
+    wrap.innerHTML = emptyBlock('لا اجتماعات مطابقة', 'جرّبي تغيير المرشّحات.');
+    return;
+  }
+
+  const now = Date.now();
+  const upcoming = rows.filter((m) => new Date(m.meeting_date).getTime() > now);
+  const past = rows.filter((m) => new Date(m.meeting_date).getTime() <= now);
+
+  wrap.innerHTML = `
+    ${upcoming.length ? `
+      <h3 style="font-size:14px; color:var(--brown-3); margin:0 0 11px">
+        قادمة · ${fmtNum(upcoming.length)}</h3>
+      ${upcoming.slice().reverse().map(card).join('')}
+      <hr style="border:0; border-top:1px solid var(--line); margin:22px 0">` : ''}
+    <h3 style="font-size:14px; color:var(--brown-3); margin:0 0 11px">
+      منعقدة · ${fmtNum(past.length)}</h3>
+    ${past.length ? past.map(card).join('')
+      : '<p class="small muted">لا اجتماعات منعقدة بعد.</p>'}`;
+
+  wrap.querySelectorAll('[data-edit]').forEach((b) => { b.onclick = () => editMeeting(b.dataset.edit); });
+  wrap.querySelectorAll('[data-att]').forEach((b) => { b.onclick = () => attendees(b.dataset.att); });
+  wrap.querySelectorAll('[data-del]').forEach((b) => { b.onclick = () => removeMeeting(b.dataset.del); });
+}
+
+function deptLabel(m) {
+  if (m.department) return esc(m.department);
+  if (m.department_id) return '<span class="muted">إدارة أخرى</span>';
+  return '<span class="muted">عام</span>';
+}
+
+function card(m) {
+  const future = new Date(m.meeting_date).getTime() > Date.now();
+  return `
+    <article class="mt${future ? ' future' : ''}">
+      <header>
+        <h3>${esc(m.title)}</h3>
+        <span class="badge">${deptLabel(m)}</span>
+        <span class="small muted" style="margin-inline-start:auto">
+          ${esc(fmtDateTime(m.meeting_date))}
+        </span>
+      </header>
+
+      <div class="small muted">
+        ${fmtNum(m.attendees)} حاضرة${m.i_attended ? ' · حضرتِ' : ''}
+        ${m.attendee_names ? ` — ${esc(m.attendee_names)}` : ''}
+      </div>
+
+      ${m.agenda ? `<section><h4>جدول الأعمال</h4>
+        <div class="txt">${esc(m.agenda)}</div></section>` : ''}
+      ${m.decisions ? `<section><h4>القرارات</h4>
+        <div class="txt">${esc(m.decisions)}</div></section>` : ''}
+      ${m.minutes ? `<section><h4>المحضر</h4>
+        <div class="txt">${esc(m.minutes)}</div></section>` : ''}
+
+      ${!m.agenda && !m.decisions && !m.minutes
+        ? '<p class="small muted" style="margin:10px 0 0">لم يُدوَّن المحضر بعد.</p>' : ''}
+
+      <footer>
+        <span class="small muted">أنشأته ${esc(m.creator ?? '—')} · ${esc(timeAgo(m.updated_at))}</span>
+        ${m.can_manage ? `
+          <span style="margin-inline-start:auto; display:flex; gap:6px">
+            <button class="btn btn-ghost btn-sm" data-att="${m.id}">الحضور</button>
+            <button class="icon-btn" data-edit="${m.id}" aria-label="تعديل">${ICONS.edit}</button>
+            <button class="icon-btn" data-del="${m.id}" aria-label="حذف">${ICONS.trash}</button>
+          </span>`
+          : `<span class="small muted" style="margin-inline-start:auto">
+               ${ICONS.lock} للعرض فقط</span>`}
+      </footer>
+    </article>`;
+}
+
+/* ------------------------------------------------------------------ */
+
+function editMeeting(id) {
+  const m = id ? rows.find((x) => x.id === id) : null;
+  const opts = mayAddAnywhere ? departments : departments.filter((d) => myDeptIds.has(d.id));
+
+  const local = (iso) => {
+    if (!iso) return '';
+    const d = new Date(iso);
+    const p = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+  };
+
+  const dlg = document.createElement('dialog');
+  dlg.className = 'modal wide';
+  dlg.innerHTML = `
+    <div class="m-head"><h3>${m ? 'تعديل المحضر' : 'اجتماع جديد'}</h3>
+      <button class="icon-btn" id="mClose" aria-label="إغلاق">${ICONS.x}</button></div>
+    <div class="m-body">
+      <div id="mErr"></div>
+      <div class="grid-2">
+        <div class="field">
+          <label for="m_title">العنوان *</label>
+          <input class="input" id="m_title" maxlength="200" value="${esc(m?.title ?? '')}">
+        </div>
+        <div class="field">
+          <label for="m_date">الموعد *</label>
+          <input class="input" type="datetime-local" id="m_date" value="${local(m?.meeting_date)}">
+        </div>
+        <div class="field">
+          <label for="m_dept">الإدارة ${mayAddAnywhere ? '' : '*'}</label>
+          <select class="input" id="m_dept">
+            ${mayAddAnywhere ? '<option value="">— اجتماع عام —</option>' : ''}
+            ${opts.map((d) => `<option value="${d.id}"${
+              m?.department_id === d.id ? ' selected' : ''}>${esc(d.name_ar)}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+      <div class="field">
+        <label for="m_agenda">جدول الأعمال</label>
+        <textarea class="input" id="m_agenda" rows="3">${esc(m?.agenda ?? '')}</textarea>
+      </div>
+      <div class="field">
+        <label for="m_dec">القرارات</label>
+        <textarea class="input" id="m_dec" rows="4">${esc(m?.decisions ?? '')}</textarea>
+      </div>
+      <div class="field">
+        <label for="m_min">المحضر</label>
+        <textarea class="input" id="m_min" rows="6">${esc(m?.minutes ?? '')}</textarea>
+      </div>
+      <p class="small muted" style="margin:0">
+        ${ICONS.lock} وثيقةٌ إدارية: ما نُوقش وما تُقرِّر ومن كُلِّف. لا أسماء
+        مشاركات ولا حالاتهن ولا أي إفصاح يخصّهن.
+      </p>
+    </div>
+    <div class="m-foot">
+      <button class="btn btn-primary" id="mSave">${m ? 'حفظ' : 'إنشاء'}</button>
+      <button class="btn btn-ghost" id="mCancel">إلغاء</button>
+    </div>`;
+  document.body.append(dlg);
+  dlg.showModal();
+  dlg.querySelector('#m_title').focus();
+
+  const close = () => { dlg.close(); dlg.remove(); };
+  const fail = (t) => { dlg.querySelector('#mErr').innerHTML = `<div class="alert err">${esc(t)}</div>`; };
+  dlg.querySelector('#mClose').onclick = close;
+  dlg.querySelector('#mCancel').onclick = close;
+
+  dlg.querySelector('#mSave').onclick = async () => {
+    const q = (s) => dlg.querySelector(s).value.trim();
+    const title = q('#m_title');
+    const date = dlg.querySelector('#m_date').value;
+    if (!title) { fail('العنوان مطلوب.'); return; }
+    if (!date) { fail('موعد الاجتماع مطلوب.'); return; }
+
+    const patch = {
+      title,
+      meeting_date: new Date(date).toISOString(),
+      department_id: dlg.querySelector('#m_dept').value || null,
+      agenda: q('#m_agenda') || null,
+      decisions: q('#m_dec') || null,
+      minutes: q('#m_min') || null,
+    };
+
+    const { error } = m
+      ? await sb.from('meetings').update(patch).eq('id', m.id)
+      : await sb.from('meetings').insert({ ...patch, created_by: profile().id });
+
+    if (error) { fail(error.message); return; }
+    close();
+    toast(m ? 'حُفظ المحضر.' : 'أُنشئ الاجتماع.', 'ok');
+    await load();
+  };
+}
+
+async function attendees(id) {
+  const m = rows.find((x) => x.id === id);
+  const dlg = document.createElement('dialog');
+  dlg.className = 'modal';
+  dlg.innerHTML = `
+    <div class="m-head"><h3>الحضور: ${esc(m.title)}</h3>
+      <button class="icon-btn" id="hClose" aria-label="إغلاق">${ICONS.x}</button></div>
+    <div class="m-body">
+      <div id="hErr"></div>
+      <div id="hList">${loadingBlock()}</div>
+      <div class="field" style="margin-top:14px">
+        <label for="h_user">إضافة حاضرة</label>
+        <select class="input" id="h_user">
+          ${team.map((p) => `<option value="${p.id}">${esc(p.full_name)}</option>`).join('')}
+        </select>
+      </div>
+      <button class="btn btn-ghost btn-sm" id="hAdd">${ICONS.plus} إضافة</button>
+    </div>
+    <div class="m-foot"><button class="btn btn-ghost btn-sm" id="hDone">إغلاق</button></div>`;
+  document.body.append(dlg);
+  dlg.showModal();
+
+  const close = async () => { dlg.close(); dlg.remove(); await load(); };
+  dlg.querySelector('#hClose').onclick = close;
+  dlg.querySelector('#hDone').onclick = close;
+  const fail = (t) => { dlg.querySelector('#hErr').innerHTML = `<div class="alert err">${esc(t)}</div>`; };
+
+  const refresh = async () => {
+    const { data, error } = await sb.from('meeting_attendees')
+      .select('user_id, attended, member:profiles(full_name)')
+      .eq('meeting_id', id);
+    const box = dlg.querySelector('#hList');
+    if (error) { box.innerHTML = errorBlock('تعذّر التحميل', error.message); return; }
+    box.innerHTML = data?.length
+      ? data.map((r) => `
+          <div style="display:flex; align-items:center; gap:10px; padding:8px 0;
+               border-bottom:1px solid var(--line)">
+            <span style="flex:1">${esc(r.member?.full_name ?? '—')}</span>
+            <label class="small" style="display:flex; align-items:center; gap:6px; cursor:pointer">
+              <input type="checkbox" data-at="${r.user_id}"${r.attended ? ' checked' : ''}> حضرت
+            </label>
+            <button class="icon-btn" data-rm="${r.user_id}" aria-label="إزالة">${ICONS.trash}</button>
+          </div>`).join('')
+      : '<p class="muted small" style="margin:0">لم يُسجَّل حضور بعد.</p>';
+
+    box.querySelectorAll('[data-at]').forEach((c) => {
+      c.onchange = async () => {
+        const { error: e, count } = await sb.from('meeting_attendees')
+          .update({ attended: c.checked }, { count: 'exact' })
+          .eq('meeting_id', id).eq('user_id', c.dataset.at);
+        if (e || !count) { fail(e?.message ?? 'لم يُحدَّث — خارج نطاق صلاحيتك.'); await refresh(); }
+      };
+    });
+    box.querySelectorAll('[data-rm]').forEach((b) => {
+      b.onclick = async () => {
+        const { error: e, count } = await sb.from('meeting_attendees')
+          .delete({ count: 'exact' }).eq('meeting_id', id).eq('user_id', b.dataset.rm);
+        if (e) { fail(e.message); return; }
+        if (!count) { fail('لم تُزَل — خارج نطاق صلاحيتك.'); return; }
+        await refresh();
+      };
+    });
+  };
+
+  dlg.querySelector('#hAdd').onclick = async () => {
+    const { error } = await sb.from('meeting_attendees').insert({
+      meeting_id: id, user_id: dlg.querySelector('#h_user').value,
+    });
+    if (error) { fail(error.code === '23505' ? 'مضافة بالفعل.' : error.message); return; }
+    dlg.querySelector('#hErr').innerHTML = '';
+    await refresh();
+  };
+
+  await refresh();
+}
+
+async function removeMeeting(id) {
+  const m = rows.find((x) => x.id === id);
+  if (!await confirmDialog('حذف الاجتماع',
+    `سيُحذف «${m.title}» ومعه محضرُه وقراراتُه وسجلُّ حضوره.`, true)) return;
+  const { error, count } = await sb.from('meetings')
+    .delete({ count: 'exact' }).eq('id', id);
+  if (error) { toast(error.message, 'error'); return; }
+  if (!count) { toast('لم يُحذف — خارج نطاق صلاحيتك.', 'error'); return; }
+  toast('حُذف الاجتماع.', 'ok');
+  await load();
+}
+
+/* ------------------------------------------------------------------
+   الإقلاع
+   ------------------------------------------------------------------ */
+
+const [d, p] = await Promise.all([
+  sb.from('departments').select('id,name_ar').eq('is_active', true).order('sort_order'),
+  sb.from('profiles').select('id,full_name').eq('is_active', true).order('full_name'),
+]);
+departments = d.error ? [] : (d.data ?? []);
+team = p.error ? [] : (p.data ?? []);
+renderFilters();
+await load();
+</script>
+
+</body>
+</html>

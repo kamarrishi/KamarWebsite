@@ -1,0 +1,29 @@
+/*
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Permissions-Policy: geolocation=(), camera=(), microphone=(), payment=()
+  Cross-Origin-Opener-Policy: same-origin
+  X-Robots-Tag: noindex, nofollow, noarchive, nosnippet
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://esm.sh; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://uezbwrqgbnqawgxkoaqp.supabase.co https://esm.sh; frame-ancestors 'none'; base-uri 'self'; form-action 'none'; object-src 'none'
+
+# =====================================================================
+# ملاحظتان على ما سبق، كي لا يُقرأ أقوى مما هو:
+#
+# 1. `X-Robots-Tag` لم يكن هنا حتى 2026-12-23، وقد قيل خطأً إنه كان.
+#    البوابةُ ليست سرًّا يُخفى، لكن لا شأن لمحركات البحث بصفحةِ دخولٍ
+#    إداريةٍ لفريقٍ بعينه.
+#
+# 2. `script-src` فيه `'unsafe-inline'` اضطرارًا: كلُّ صفحةٍ هنا تحمل
+#    `<script type="module">` داخلها، وبعضُها `onerror=`. فمنعُ المضمَّن
+#    يُعطِّل البوابةَ كلَّها، لا يحميها.
+#
+#    فالقيمةُ الحقيقية لهذه السياسة ليست في `script-src` بل في
+#    **`connect-src`**: حتى لو حُقن في صفحةٍ كودٌ خبيث، لا يستطيع أن
+#    يُرسل ما قرأه إلا إلى هذا الموقع أو إلى Supabase. والتسريبُ يحتاج
+#    وجهةً، وهذه السياسةُ تسدُّ الوجهات.
+#
+#    و`form-action 'none'` للسبب نفسه: لا نموذجَ هنا يُرسَل بالطريقة
+#    التقليدية — كلُّ شيءٍ يمرّ بـ`fetch`. فإن وُجد نموذجٌ يُرسِل إلى
+#    مكانٍ ما، فذاك ليس من بنائنا.
+# =====================================================================

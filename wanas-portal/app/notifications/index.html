@@ -1,0 +1,188 @@
+﻿<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>الإشعارات | وَنَس</title>
+<link rel="icon" href="../../images/favicon-64.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/portal.css">
+<style>
+  .nf { display:flex; gap:13px; align-items:flex-start; padding:15px 16px;
+        background:var(--surface); border:1px solid var(--line);
+        border-radius:12px; margin-bottom:10px }
+  .nf.unread { border-inline-start:4px solid var(--accent) }
+  .nf .ic { width:34px; height:34px; border-radius:9px; background:var(--bg-2);
+            display:grid; place-items:center; color:var(--brown-3); flex:none }
+  .nf .ic svg { width:17px; height:17px }
+  .nf .txt { flex:1; min-width:0 }
+  .nf .txt b { display:block; font-size:14.5px; color:var(--brown); font-weight:600 }
+  .nf .txt p { margin:3px 0 0; font-size:13.5px; color:var(--brown-2); line-height:1.8 }
+  .nf .side { display:flex; flex-direction:column; align-items:flex-end; gap:6px; flex:none }
+</style>
+</head>
+<body>
+
+<script type="module">
+import { sb } from '../../assets/supabase.js';
+import { requireSession, ROOT } from '../../assets/auth.js';
+import {
+  renderShell, $, esc, fmtNum, fmtDateTime, timeAgo, loadingBlock, emptyBlock,
+  errorBlock, toast, confirmDialog, ICONS,
+} from '../../assets/ui.js';
+
+await requireSession();
+const content = await renderShell('notifications', 'الإشعارات');
+
+// أيقونةٌ بحسب نوع الحدث. المجهولُ يأخذ الجرس، فلا تنكسر الصفحة
+// لنوعٍ يُضاف لاحقًا في القاعدة قبل أن يُضاف هنا.
+const ICON_FOR = (kind) => {
+  const k = String(kind ?? '');
+  if (k.startsWith('report')) return ICONS.reports;
+  if (k.startsWith('task')) return ICONS.tasks;
+  if (k.startsWith('announcement')) return ICONS.announcements;
+  if (k.startsWith('meeting')) return ICONS.meetings;
+  if (k.startsWith('file') || k.startsWith('folder')) return ICONS.files;
+  if (k.startsWith('circle')) return ICONS.circles;
+  if (k.startsWith('schedule')) return ICONS.schedules;
+  return ICONS.bell;
+};
+
+let rows = [];
+let unreadOnly = false;
+
+content.innerHTML = `
+  <div class="page-head">
+    <h2>الإشعارات</h2>
+    <p>ما يخصُّكِ أنتِ وحدك: تكليفاتك، وتقاريرك، وما يُطلب منكِ.</p>
+  </div>
+  <div style="display:flex; gap:10px; margin-bottom:18px; flex-wrap:wrap; align-items:center">
+    <button class="btn btn-ghost btn-sm" id="bAll">الكل</button>
+    <button class="btn btn-ghost btn-sm" id="bUnread">غير المقروء</button>
+    <span style="margin-inline-start:auto; display:flex; gap:8px">
+      <button class="btn btn-ghost btn-sm" id="bRead">${ICONS.check} تعليم الكل مقروءًا</button>
+      <button class="btn btn-ghost btn-sm" id="bClear">${ICONS.trash} حذف المقروء</button>
+    </span>
+  </div>
+  <div id="wrap">${loadingBlock()}</div>
+`;
+
+$('#bAll').addEventListener('click', () => { unreadOnly = false; sync(); load(); });
+$('#bUnread').addEventListener('click', () => { unreadOnly = true; sync(); load(); });
+$('#bRead').addEventListener('click', () => markAll());
+$('#bClear').addEventListener('click', () => clearRead());
+
+function sync() {
+  $('#bAll').classList.toggle('btn-primary', !unreadOnly);
+  $('#bUnread').classList.toggle('btn-primary', unreadOnly);
+}
+
+/* ------------------------------------------------------------------ */
+
+async function load() {
+  const wrap = $('#wrap');
+  wrap.innerHTML = loadingBlock();
+
+  let q = sb.from('notifications')
+    .select('id,kind,title,body,link,entity_type,is_read,created_at')
+    .order('created_at', { ascending: false })
+    .limit(100);
+  if (unreadOnly) q = q.eq('is_read', false);
+
+  const { data, error } = await q;
+  if (error) { wrap.innerHTML = errorBlock('تعذّر تحميل الإشعارات', error.message); return; }
+  rows = data ?? [];
+  render();
+}
+
+function render() {
+  const wrap = $('#wrap');
+  if (!rows.length) {
+    wrap.innerHTML = emptyBlock(
+      unreadOnly ? 'لا إشعارات غير مقروءة' : 'لا إشعارات',
+      unreadOnly ? 'اطّلعتِ على كل شيء.' : 'سيظهر هنا ما يخصُّكِ.');
+    return;
+  }
+
+  const unread = rows.filter((n) => !n.is_read).length;
+
+  wrap.innerHTML = `
+    ${unread ? `<p class="small muted" style="margin:0 0 13px">
+      ${fmtNum(unread)} غير مقروء من ${fmtNum(rows.length)}</p>` : ''}
+    ${rows.map((n) => `
+      <article class="nf${n.is_read ? '' : ' unread'}">
+        <span class="ic">${ICON_FOR(n.kind)}</span>
+        <div class="txt">
+          <b>${esc(n.title)}</b>
+          ${n.body ? `<p>${esc(n.body)}</p>` : ''}
+          <p class="small muted" style="margin-top:5px">
+            ${esc(timeAgo(n.created_at))} · ${esc(fmtDateTime(n.created_at))}
+          </p>
+        </div>
+        <div class="side">
+          ${n.link ? `<a class="btn btn-ghost btn-sm" data-go="${n.id}"
+            href="${ROOT}${esc(String(n.link))}">فتح</a>` : ''}
+          ${!n.is_read
+            ? `<button class="btn btn-ghost btn-sm" data-read="${n.id}">تعليمه مقروءًا</button>` : ''}
+          <button class="icon-btn" data-del="${n.id}" aria-label="حذف">${ICONS.trash}</button>
+        </div>
+      </article>`).join('')}`;
+
+  wrap.querySelectorAll('[data-read]').forEach((b) => { b.onclick = () => markOne(b.dataset.read); });
+  wrap.querySelectorAll('[data-del]').forEach((b) => { b.onclick = () => removeOne(b.dataset.del); });
+  // الفتحُ يَقرأ أيضًا: من فتحت الإشعار قرأته، فلا يبقى معلَّمًا
+  wrap.querySelectorAll('[data-go]').forEach((a) => {
+    a.onclick = () => { sb.rpc('mark_notifications_read', { p_ids: [a.dataset.go] }); };
+  });
+}
+
+/* ------------------------------------------------------------------ */
+
+async function markOne(id) {
+  const { error } = await sb.rpc('mark_notifications_read', { p_ids: [id] });
+  if (error) { toast(error.message, 'error'); return; }
+  await load();
+}
+
+async function markAll() {
+  const ids = rows.filter((n) => !n.is_read).map((n) => n.id);
+  if (!ids.length) { toast('لا جديد.', 'ok'); return; }
+  const { error } = await sb.rpc('mark_notifications_read', { p_ids: ids });
+  if (error) { toast(error.message, 'error'); return; }
+  toast(`عُلِّم ${ids.length} إشعارًا مقروءًا.`, 'ok');
+  await load();
+}
+
+async function removeOne(id) {
+  const { error, count } = await sb.from('notifications')
+    .delete({ count: 'exact' }).eq('id', id);
+  if (error) { toast(error.message, 'error'); return; }
+  if (!count) { toast('لم يُحذف.', 'error'); return; }
+  await load();
+}
+
+async function clearRead() {
+  const n = rows.filter((x) => x.is_read).length;
+  if (!n) { toast('لا إشعارات مقروءة.', 'ok'); return; }
+  if (!await confirmDialog('حذف المقروء',
+    `سيُحذف ${n} إشعارًا مقروءًا. الإشعارُ تنبيهٌ لا سجل: `
+    + 'وسجلُّ العمليات نفسُه باقٍ في «سجل العمليات».', true)) return;
+
+  const { error } = await sb.from('notifications').delete().eq('is_read', true);
+  if (error) { toast(error.message, 'error'); return; }
+  toast('حُذفت الإشعارات المقروءة.', 'ok');
+  await load();
+}
+
+/* ------------------------------------------------------------------
+   الإقلاع
+   ------------------------------------------------------------------ */
+
+sync();
+await load();
+</script>
+
+</body>
+</html>

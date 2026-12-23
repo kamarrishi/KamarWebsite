@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="المكتبة المعرفية — مقالات وتأملات في الوعي بالذات، والعلاقات، والمهارات النفسية، بقلم قمر ريشي.">
+  <meta name="theme-color" content="#faf4e6">
+  <link rel="icon" type="image/png" sizes="64x64" href="../images/favicon-64.png">
+  <link rel="apple-touch-icon" href="../images/apple-touch-icon.png">
+  <title>المكتبة المعرفية | قمر ريشي</title>
+  <!-- بطاقة المشاركة: تظهر حين يُنشر رابط الصفحة على فيسبوك أو واتساب -->
+  <link rel="canonical" href="https://kamarrishi.com/articles/index.html">
+  <meta property="og:url" content="https://kamarrishi.com/articles/index.html">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="المكتبة المعرفية | قمر ريشي">
+  <meta property="og:description" content="مقالات وتأملات في الوعي بالذات، والعلاقات، والمهارات النفسية.">
+  <meta property="og:image" content="../images/profile.webp">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="../fonts/fonts.css">
+  <link rel="stylesheet" href="../style.css">
+  <script>
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      document.documentElement.classList.add('js-anim');
+    }
+  </script>
+</head>
+<body>
+  <header class="site-header">
+    <a aria-label='العودة للرئيسية' class='brand' href='../index.html'>
+      <img class="brand-mark" src="../images/logo-mark.png" alt="" width="39" height="39">
+      <span><strong>قمر ريشي</strong><small>KAMAR RISHI</small></span>
+    </a>
+    <button class="menu-toggle" id="menuToggle" aria-label="فتح القائمة" aria-expanded="false">☰</button>
+    <nav class="main-nav" id="mainNav">
+      <a href='../index.html#about'>من أنا</a>
+      <a href='../index.html#services'>الخدمات</a>
+      <a href='../index.html#initiatives'>المبادرات</a>
+      <a href='index.html'>المكتبة المعرفية</a>
+      <a class='nav-cta' href='../index.html#contact'>تواصل معي</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="section archive-section">
+      <div class="section-heading" data-reveal>
+        <p class="eyebrow">المكتبة المعرفية</p>
+        <h1>أفكار تستحق أن نتوقف عندها.</h1>
+        <p class="section-desc">مقالات وتأملات تربط المعرفة النفسية بالتطبيق اليومي، في الوعي بالذات، والعلاقات، والمهارات النفسية.</p>
+      </div>
+
+      <div class="archive-filters" data-reveal>
+        <input type="search" id="articleSearch" placeholder="ابحثي في المقالات" aria-label="بحث في المقالات">
+        <select id="articleSeries" aria-label="تصنيف حسب السلسلة">
+          <option value="">كل السلاسل</option>
+        </select>
+        <span class="archive-count" id="articleCount"></span>
+      </div>
+
+      <div class="archive-grid" id="articlesGrid"></div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <a class='brand footer-brand' href='../index.html'><img class="brand-mark" src="../images/logo-mark.png" alt="" width="32" height="32"><span><strong>قمر ريشي</strong><small>KAMAR RISHI</small></span></a>
+    <p>© <span id="year"></span> قمر ريشي. جميع الحقوق محفوظة. · تم التطوير بواسطة <a class="credit-link" href="https://wa.me/201116523706" target="_blank" rel="noopener">عمر ريشي</a></p>
+    <a href="#" class="back-top">العودة للأعلى ↑</a>
+  </footer>
+
+  <script src="../data/articles.js"></script>
+  <script src="../script.js"></script>
+  <script src="../data/articles-sheet.js"></script>
+  <script src="../articles-sheet.js"></script>
+</body>
+</html>

@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>وَنَس | بوابة الإدارة الداخلية</title>
+<link rel="icon" href="images/favicon-64.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/portal.css">
+</head>
+<body>
+
+<div class="auth-wrap">
+
+  <section class="auth-art">
+    <div>
+      <img class="mark" src="images/logo-mark.png" alt="" onerror="this.style.visibility='hidden'">
+      <h1>بوابة الإدارة الداخلية<br>لمبادرة وَنَس</h1>
+      <p class="tag">رفيقة النفس في وحدتها</p>
+    </div>
+    <p class="note">
+      هذه بوابة خاصة بفريق إدارة المبادرة. الدخول بحسابات تُنشئها الإدارة فقط،
+      ولا يوجد تسجيل ذاتي.
+      <br><br>
+      كل عملية دخول وتعديل ورفع وتحميل تُسجَّل في سجل العمليات.
+    </p>
+  </section>
+
+  <section class="auth-form">
+    <div class="auth-card">
+      <h2>تسجيل الدخول</h2>
+      <p class="sub">أدخلي بريدك الإلكتروني وكلمة المرور الخاصة بك.</p>
+
+      <div id="notice"></div>
+
+      <form id="loginForm" novalidate>
+        <div class="field">
+          <label for="email">البريد الإلكتروني</label>
+          <input class="input" id="email" type="email" required autocomplete="username"
+                 dir="ltr" style="text-align:start" placeholder="name@example.com">
+        </div>
+
+        <div class="field">
+          <label for="password">كلمة المرور</label>
+          <input class="input" id="password" type="password" required
+                 autocomplete="current-password" minlength="6">
+        </div>
+
+        <button class="btn btn-primary btn-block" id="submitBtn" type="submit">
+          دخول
+        </button>
+      </form>
+
+      <div class="sep"></div>
+
+      <button class="btn btn-ghost btn-block btn-sm" id="forgotBtn" type="button">
+        نسيت كلمة المرور
+      </button>
+
+      <p class="small muted" style="margin-top:22px;text-align:center">
+        لا تملكين حسابًا؟ تُنشئ الحسابات إدارة المبادرة.
+      </p>
+    </div>
+  </section>
+
+</div>
+
+<div id="toasts"></div>
+
+<script type="module">
+import { sb, IS_CONFIGURED } from './assets/supabase.js';
+import { signIn, sendReset } from './assets/auth.js';
+import { $, esc, toast, applyTheme, modal } from './assets/ui.js';
+
+applyTheme();
+
+const notice = $('#notice');
+const form   = $('#loginForm');
+const btn    = $('#submitBtn');
+
+// قبل ربط المشروع: رسالة واضحة بدل محاولة دخول تفشل بلا تفسير
+if (!IS_CONFIGURED) {
+  notice.innerHTML = `
+    <div class="alert warn">
+      <b>النظام غير مربوط بقاعدة البيانات بعد</b>
+      ضعي رابط مشروع Supabase والمفتاح العام في <code>assets/config.js</code>،
+      ونفّذي ملفات <code>supabase/migrations</code> بالترتيب.
+      الخطوات في <code>docs/DEPLOY.md</code>.
+    </div>`;
+  btn.disabled = true;
+  $('#forgotBtn').disabled = true;
+}
+
+// رسالة حسب سبب الوصول لهذه الصفحة
+const reason = new URLSearchParams(location.search).get('reason');
+const MESSAGES = {
+  suspended: ['warn', 'الحساب موقوف',
+    'أُوقف هذا الحساب أو انتهت صلاحيته. راجعي إدارة المبادرة.'],
+  bye: ['ok', 'تم تسجيل الخروج', 'إلى اللقاء.'],
+  error: ['err', 'تعذّر التحقق من الجلسة', 'حاولي تسجيل الدخول من جديد.'],
+  reset_ok: ['ok', 'تم تغيير كلمة المرور', 'سجّلي الدخول بكلمة المرور الجديدة.'],
+};
+if (MESSAGES[reason]) {
+  const [k, title, text] = MESSAGES[reason];
+  notice.innerHTML = `<div class="alert ${k}"><b>${esc(title)}</b>${esc(text)}</div>`;
+}
+
+// من لديها جلسة سارية تُنقل مباشرة إلى اللوحة
+(async () => {
+  const { data: { session } } = await sb.auth.getSession();
+  if (session && reason !== 'suspended') {
+    const { data } = await sb.rpc('my_session');
+    if (data?.is_active) location.replace('app/index.html');
+  }
+})();
+
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  notice.innerHTML = '';
+
+  const email = $('#email').value.trim();
+  const password = $('#password').value;
+  if (!email || !password) {
+    notice.innerHTML = `<div class="alert err">أدخلي البريد وكلمة المرور.</div>`;
+    return;
+  }
+
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> جارٍ الدخول…';
+
+  try {
+    await signIn(email, password);
+    location.replace('app/index.html');
+  } catch (err) {
+    const msg = err?.code === 'suspended'
+      ? err.message
+      : /Invalid login/i.test(err?.message ?? '')
+        ? 'البريد أو كلمة المرور غير صحيحة.'
+        : /Email not confirmed/i.test(err?.message ?? '')
+          ? 'الحساب غير مُفعَّل بعد. راجعي الإدارة.'
+          : (err?.message ?? 'تعذّر تسجيل الدخول.');
+    notice.innerHTML = `<div class="alert err">${esc(msg)}</div>`;
+    btn.disabled = false;
+    btn.textContent = 'دخول';
+    $('#password').value = '';
+    $('#password').focus();
+  }
+});
+
+$('#forgotBtn').addEventListener('click', async () => {
+  const value = await modal({
+    title: 'استعادة كلمة المرور',
+    body: `
+      <p class="small muted" style="margin-bottom:14px;line-height:2">
+        أدخلي بريدك الإلكتروني المسجَّل، وسيصلك رابط لتعيين كلمة مرور جديدة.
+      </p>
+      <div class="field">
+        <label for="resetEmail">البريد الإلكتروني</label>
+        <input class="input" id="resetEmail" type="email" dir="ltr"
+               style="text-align:start" value="${esc($('#email').value.trim())}">
+      </div>`,
+    actions: [
+      { label: 'إرسال الرابط', value: 'send', class: 'btn-primary' },
+      { label: 'إلغاء', value: 'no', class: 'btn-ghost' },
+    ],
+  });
+
+  if (value !== 'send') return;
+  const addr = document.querySelector('#resetEmail')?.value?.trim()
+            ?? $('#email').value.trim();
+  if (!addr) { toast('أدخلي البريد الإلكتروني.', 'err'); return; }
+
+  try {
+    await sendReset(addr);
+    toast('إن كان البريد مسجَّلًا، فقد أُرسل إليه رابط الاستعادة.', 'ok');
+  } catch (err) {
+    // لا نكشف ما إذا كان البريد مسجَّلًا أو لا
+    toast('إن كان البريد مسجَّلًا، فقد أُرسل إليه رابط الاستعادة.', 'ok');
+  }
+});
+</script>
+
+</body>
+</html>

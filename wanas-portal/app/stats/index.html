@@ -1,0 +1,433 @@
+﻿<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>الإحصائيات | وَنَس</title>
+<link rel="icon" href="../../images/favicon-64.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/portal.css">
+<style>
+  .filters { display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; margin-bottom:20px }
+  .filters .field { margin:0 }
+  .filters .input { min-width:150px }
+  .quick { display:flex; gap:6px; flex-wrap:wrap }
+  .quick button { font-size:12.5px }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(158px,1fr));
+           gap:12px; margin-bottom:24px }
+  .tile { background:var(--surface); border:1px solid var(--line);
+          border-radius:13px; padding:15px }
+  .tile b { display:block; font-size:25px; color:var(--brown); line-height:1.35 }
+  .tile span { font-size:12.5px; color:var(--brown-3) }
+  .tile.warn b { color:#9c4a2f }
+  .panes { display:grid; grid-template-columns:repeat(auto-fit,minmax(310px,1fr)); gap:16px }
+  .pane { background:var(--surface); border:1px solid var(--line);
+          border-radius:13px; padding:17px }
+  .pane > h3 { margin:0 0 14px; font-size:14.5px; color:var(--brown) }
+  .bars { display:grid; gap:10px }
+  .bar-row { display:grid; grid-template-columns:1fr auto; gap:4px 10px; font-size:13px }
+  .bar-row .lbl { color:var(--brown-2) }
+  .bar-row .num { color:var(--brown-3); font-variant-numeric:tabular-nums }
+  .bar-row .track { grid-column:1 / -1; height:8px; border-radius:99px;
+                    background:var(--bg-3); overflow:hidden }
+  .bar-row .track i { display:block; height:100%; background:var(--accent) }
+  .spark { width:100%; height:120px; display:block }
+  .spark .ln { fill:none; stroke:var(--accent); stroke-width:2;
+               stroke-linejoin:round; stroke-linecap:round }
+  .spark .ar { fill:var(--accent); opacity:.13 }
+  .spark .dt { fill:var(--brown) }
+  .spark text { font-size:9px; fill:var(--brown-3) }
+  .none { color:var(--brown-3); font-size:13px; margin:0 }
+</style>
+</head>
+<body>
+
+<script type="module">
+import { sb } from '../../assets/supabase.js';
+import { requireSession, myDepartments } from '../../assets/auth.js';
+import {
+  renderShell, $, esc, fmtNum, fmtSize, fmtDate, loadingBlock, errorBlock,
+  toast, REPORT_STATUS, TASK_STATUS, CIRCLE_STATUS, PRIORITY, ICONS, can,
+} from '../../assets/ui.js';
+
+await requireSession();
+const content = await renderShell('stats', 'الإحصائيات');
+
+let departments = [];
+let S = null;
+const F = { from: '', to: '', department: '' };
+
+const AR_MONTH = new Intl.DateTimeFormat('ar-EG', { month: 'short', year: '2-digit' });
+
+content.innerHTML = `
+  <div class="page-head">
+    <h2>الإحصائيات</h2>
+    <p>
+      أرقامٌ من قاعدة البيانات، محسوبةٌ على ما تستطيعين الاطّلاع عليه أنتِ.
+      فما يظهر هنا لا يتجاوز ما تفتحه لكِ صلاحياتك في بقية الصفحات.
+    </p>
+  </div>
+  <div class="filters" id="filters"></div>
+  <div id="wrap">${loadingBlock()}</div>
+`;
+
+/* ------------------------------------------------------------------
+   المدة
+   ------------------------------------------------------------------ */
+
+const iso = (d) => d.toISOString().slice(0, 10);
+
+const RANGES = {
+  'اليوم':      () => { const d = new Date(); return [iso(d), iso(d)]; },
+  'هذا الأسبوع': () => {
+    const d = new Date(); const a = new Date(d);
+    a.setDate(d.getDate() - ((d.getDay() + 1) % 7));   // الأسبوع يبدأ السبت
+    return [iso(a), iso(d)];
+  },
+  'هذا الشهر':  () => {
+    const d = new Date();
+    return [iso(new Date(d.getFullYear(), d.getMonth(), 1)), iso(d)];
+  },
+  'هذه السنة':  () => {
+    const d = new Date();
+    return [iso(new Date(d.getFullYear(), 0, 1)), iso(d)];
+  },
+  'الكل':       () => ['', ''],
+};
+
+function renderFilters() {
+  $('#filters').innerHTML = `
+    <div class="field">
+      <label for="fFrom">من</label>
+      <input class="input" type="date" id="fFrom" value="${esc(F.from)}">
+    </div>
+    <div class="field">
+      <label for="fTo">إلى</label>
+      <input class="input" type="date" id="fTo" value="${esc(F.to)}">
+    </div>
+    <div class="field">
+      <label for="fDept">الإدارة</label>
+      <select class="input" id="fDept">
+        <option value="">كل ما يظهر لي</option>
+        ${departments.map((d) =>
+          `<option value="${d.id}"${F.department === d.id ? ' selected' : ''}>${esc(d.name_ar)}</option>`).join('')}
+      </select>
+    </div>
+    <div class="field">
+      <label>مدد جاهزة</label>
+      <div class="quick">
+        ${Object.keys(RANGES).map((k) =>
+          `<button class="btn btn-ghost btn-sm" data-range="${esc(k)}">${esc(k)}</button>`).join('')}
+      </div>
+    </div>
+    <div class="field" style="margin-inline-start:auto">
+      <label>تصدير</label>
+      <div style="display:flex; gap:7px">
+        <button class="btn btn-ghost btn-sm" id="bXlsx">${ICONS.download} Excel</button>
+        <button class="btn btn-ghost btn-sm" id="bPdf">${ICONS.file} PDF</button>
+      </div>
+    </div>`;
+
+  $('#fFrom').addEventListener('change', (e) => { F.from = e.target.value; load(); });
+  $('#fTo').addEventListener('change', (e) => { F.to = e.target.value; load(); });
+  $('#fDept').addEventListener('change', (e) => { F.department = e.target.value; load(); });
+  $('#filters').querySelectorAll('[data-range]').forEach((b) => {
+    b.onclick = () => {
+      [F.from, F.to] = RANGES[b.dataset.range]();
+      renderFilters(); load();
+    };
+  });
+  $('#bXlsx').addEventListener('click', () => exportIt('xlsx'));
+  $('#bPdf').addEventListener('click', () => exportIt('pdf'));
+}
+
+/* ------------------------------------------------------------------ */
+
+async function load() {
+  const wrap = $('#wrap');
+  wrap.innerHTML = loadingBlock('جارٍ الحساب…');
+  const { data, error } = await sb.rpc('stats_overview', {
+    p_from: F.from || null,
+    p_to: F.to || null,
+    p_department: F.department || null,
+  });
+  if (error) {
+    // 42501 منعٌ لا عطب. وعرضُه كعطبٍ يُوهِم بأن شيئًا انكسر، فتبحث
+    // المستخدمةُ عن خللٍ لا وجود له — والصواب أن يُقال لها ما جرى.
+    if (error.code === '42501') {
+      wrap.innerHTML = `
+        <div class="alert err">
+          <b>${ICONS.lock} لا تملكين صلاحية الاطّلاع على الإحصائيات</b>
+          هذه الصفحة لمن تملك <code>stats.view</code>. والقاعدةُ هي التي
+          رفضت الطلب، لا هذه الرسالة: فلو فُتحت الصفحة بأي طريقة أخرى
+          لرُفض الطلبُ كما رُفض الآن.
+        </div>`;
+      return;
+    }
+    wrap.innerHTML = errorBlock('تعذّر حساب الإحصائيات', error);
+    return;
+  }
+  S = data;
+  render();
+}
+
+const label = (map, key) => map[key]?.label ?? key;
+
+function bars(items, nameOf) {
+  if (!items?.length) return '<p class="none">لا بيانات في هذه المدة.</p>';
+  const max = Math.max(...items.map((i) => Number(i.n) || 0), 1);
+  return `<div class="bars">${items.map((i) => `
+    <div class="bar-row">
+      <span class="lbl">${esc(nameOf(i))}</span>
+      <span class="num">${fmtNum(i.n)}</span>
+      <span class="track"><i style="width:${Math.round((Number(i.n) / max) * 100)}%"></i></span>
+    </div>`).join('')}</div>`;
+}
+
+/* منحنى الأشهر: SVG بيدٍ لا بمكتبة — نقاطٌ قليلة لا تستحق ٣٠٠ كيلوبايت */
+function sparkline(points) {
+  if (!points?.length) return '<p class="none">لا تقارير في هذه المدة.</p>';
+  if (points.length === 1) {
+    const p = points[0];
+    return `<p class="none">${esc(monthName(p.m))}: <strong>${fmtNum(p.n)}</strong>
+      — شهرٌ واحد لا يرسم منحنى.</p>`;
+  }
+
+  const W = 320, H = 120, pad = { t: 12, b: 24, s: 8 };
+  const max = Math.max(...points.map((p) => Number(p.n)), 1);
+  const dx = (W - pad.s * 2) / (points.length - 1);
+  // من اليمين إلى اليسار: الزمن يمضي يمينًا→يسارًا في سياقٍ عربي
+  const xy = points.map((p, i) => [
+    W - pad.s - i * dx,
+    pad.t + (H - pad.t - pad.b) * (1 - Number(p.n) / max),
+  ]);
+  const d = xy.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+  const area = `${d} L${xy.at(-1)[0].toFixed(1)},${H - pad.b} L${xy[0][0].toFixed(1)},${H - pad.b} Z`;
+
+  return `
+    <svg class="spark" viewBox="0 0 ${W} ${H}" role="img"
+         aria-label="عدد التقارير شهرًا بشهر">
+      <path class="ar" d="${area}"></path>
+      <path class="ln" d="${d}"></path>
+      ${xy.map(([x, y], i) => `
+        <circle class="dt" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.6"></circle>
+        <text x="${x.toFixed(1)}" y="${y - 7}" text-anchor="middle">${fmtNum(points[i].n)}</text>
+        ${(i === 0 || i === points.length - 1 || points.length <= 6)
+          ? `<text x="${x.toFixed(1)}" y="${H - 7}" text-anchor="middle">${esc(monthName(points[i].m))}</text>`
+          : ''}`).join('')}
+    </svg>`;
+}
+
+function monthName(m) {
+  const [y, mo] = String(m).split('-');
+  return AR_MONTH.format(new Date(Number(y), Number(mo) - 1, 1));
+}
+
+function render() {
+  const t = S.totals ?? {};
+  const rd = S.review_days ?? {};
+  const ack = S.ack ?? {};
+
+  $('#wrap').innerHTML = `
+    <div class="tiles">
+      <div class="tile"><b>${fmtNum(t.reports)}</b><span>تقرير</span></div>
+      <div class="tile${Number(S.awaiting_review) ? ' warn' : ''}">
+        <b>${fmtNum(S.awaiting_review)}</b><span>بانتظار المراجعة</span></div>
+      <div class="tile"><b>${fmtNum(t.tasks)}</b><span>مهمة</span></div>
+      <div class="tile${Number(S.tasks_overdue) ? ' warn' : ''}">
+        <b>${fmtNum(S.tasks_overdue)}</b><span>مهمة متأخرة</span></div>
+      <div class="tile"><b>${fmtNum(t.circles)}</b><span>دائرة</span></div>
+      <div class="tile"><b>${fmtNum(t.sessions)}</b><span>جلسة منعقدة</span></div>
+      <div class="tile"><b>${fmtNum(t.meetings)}</b><span>اجتماع</span></div>
+      <div class="tile"><b>${esc(fmtSize(t.bytes))}</b>
+        <span>${fmtNum(t.versions)} إصدار ملف</span></div>
+    </div>
+
+    <div class="panes">
+      <section class="pane">
+        <h3>التقارير شهرًا بشهر</h3>
+        ${sparkline(S.reports_by_month)}
+      </section>
+
+      <section class="pane">
+        <h3>التقارير بحسب الحالة</h3>
+        ${bars(S.reports_by_status, (i) => label(REPORT_STATUS, i.key))}
+      </section>
+
+      <section class="pane">
+        <h3>التقارير بحسب الإدارة</h3>
+        ${bars(S.reports_by_department,
+          (i) => i.name ?? (i.id ? 'إدارة خارج نطاق اطّلاعك' : 'بلا إدارة'))}
+      </section>
+
+      <section class="pane">
+        <h3>زمن المراجعة</h3>
+        ${Number(rd.n)
+          ? `<div class="bars">
+               <div class="bar-row"><span class="lbl">المتوسط</span>
+                 <span class="num">${esc(rd.avg ?? '—')} يوم</span></div>
+               <div class="bar-row"><span class="lbl">الأطول</span>
+                 <span class="num">${esc(rd.max ?? '—')} يوم</span></div>
+               <div class="bar-row"><span class="lbl">محسوبٌ على</span>
+                 <span class="num">${fmtNum(rd.n)} تقريرًا معتمَدًا</span></div>
+             </div>
+             <p class="none" style="margin-top:11px">
+               المعلَّقة غير محسوبة: لا زمنَ لها بعد، وإدخالها يُجمّل الرقم.</p>`
+          : '<p class="none">لم يُعتمد تقريرٌ في هذه المدة.</p>'}
+      </section>
+
+      <section class="pane">
+        <h3>المهام بحسب الحالة</h3>
+        ${bars(S.tasks_by_status, (i) => label(TASK_STATUS, i.key))}
+      </section>
+
+      <section class="pane">
+        <h3>المهام بحسب الأولوية</h3>
+        ${bars(S.tasks_by_priority, (i) => label(PRIORITY, i.key))}
+      </section>
+
+      <section class="pane">
+        <h3>الدوائر بحسب الإدارة</h3>
+        ${bars(S.circles_by_department, (i) => i.name ?? 'بلا إدارة')}
+        ${S.circles_by_status?.length
+          ? `<p class="none" style="margin-top:12px">${S.circles_by_status
+              .map((i) => `${esc(label(CIRCLE_STATUS, i.key))}: ${fmtNum(i.n)}`)
+              .join(' · ')}</p>` : ''}
+      </section>
+
+      <section class="pane">
+        <h3>تأكيد الاطّلاع على التعاميم</h3>
+        ${Number(ack.announcements)
+          ? `<div class="bars">
+               <div class="bar-row"><span class="lbl">تعاميم تطلب الإقرار</span>
+                 <span class="num">${fmtNum(ack.announcements)}</span></div>
+               <div class="bar-row"><span class="lbl">أقرّ بها الفريق كاملًا</span>
+                 <span class="num">${fmtNum(ack.acked)}</span></div>
+               <div class="bar-row"><span class="lbl">نسبة الإقرار</span>
+                 <span class="num">${ack.rate == null ? '—' : fmtNum(ack.rate) + '٪'}</span>
+                 <span class="track"><i style="width:${Number(ack.rate) || 0}%"></i></span></div>
+             </div>
+             <p class="none" style="margin-top:11px">
+               محسوبةٌ على <strong>${fmtNum(ack.visible_team)}</strong>
+               ${Number(ack.visible_team) === 1 ? 'عضوة تظهر لكِ' : 'عضوة تظهرن لكِ'}.
+               ${can('users.view') ? '' :
+                 'ولأنك ترين زميلات إدارتك وحدهن، فالنسبة عن هذا النطاق لا عن الفريق كلّه.'}
+             </p>`
+          : '<p class="none">لا تعاميم تطلب الإقرار في هذه المدة.</p>'}
+      </section>
+    </div>
+
+    <p class="small muted" style="margin-top:20px">
+      ${ICONS.lock} هذه أرقامٌ إدارية عن عمل الفريق: تقارير ومهام وجلسات
+      وملفات. لا تتضمّن — ولا يحفظ النظام أصلًا — أي بيانات عن المشاركات.
+    </p>`;
+}
+
+/* ------------------------------------------------------------------
+   التصدير
+   ------------------------------------------------------------------ */
+
+function periodText() {
+  if (!F.from && !F.to) return 'كل المدة';
+  return `${F.from ? fmtDate(F.from) : 'البداية'} — ${F.to ? fmtDate(F.to) : 'اليوم'}`;
+}
+
+function sheetsFromStats() {
+  const t = S.totals ?? {};
+  const rd = S.review_days ?? {};
+  const name = (i) => i.name ?? (i.id ? 'إدارة خارج نطاق اطّلاعك' : 'بلا إدارة');
+
+  return [
+    {
+      name: 'الملخّص',
+      head: ['البند', 'القيمة'],
+      body: [
+        ['المدة', periodText()],
+        ['الإدارة', F.department
+          ? (departments.find((d) => d.id === F.department)?.name_ar ?? '—')
+          : 'كل ما يظهر لي'],
+        ['تقارير', t.reports ?? 0],
+        ['بانتظار المراجعة', S.awaiting_review ?? 0],
+        ['متوسط زمن المراجعة (يوم)', rd.avg ?? '—'],
+        ['مهام', t.tasks ?? 0],
+        ['مهام متأخرة', S.tasks_overdue ?? 0],
+        ['دوائر', t.circles ?? 0],
+        ['جلسات منعقدة', t.sessions ?? 0],
+        ['اجتماعات', t.meetings ?? 0],
+        ['إصدارات ملفات', t.versions ?? 0],
+        ['حجم الملفات', fmtSize(t.bytes)],
+      ],
+    },
+    {
+      name: 'التقارير بالحالة',
+      head: ['الحالة', 'العدد'],
+      body: (S.reports_by_status ?? []).map((i) => [label(REPORT_STATUS, i.key), i.n]),
+    },
+    {
+      name: 'التقارير بالإدارة',
+      head: ['الإدارة', 'العدد'],
+      body: (S.reports_by_department ?? []).map((i) => [name(i), i.n]),
+    },
+    {
+      name: 'التقارير بالشهر',
+      head: ['الشهر', 'العدد'],
+      body: (S.reports_by_month ?? []).map((i) => [i.m, i.n]),
+    },
+    {
+      name: 'المهام',
+      head: ['الحالة', 'العدد'],
+      body: (S.tasks_by_status ?? []).map((i) => [label(TASK_STATUS, i.key), i.n]),
+    },
+    {
+      name: 'الدوائر',
+      head: ['الإدارة', 'عدد الدوائر', 'الجلسات'],
+      body: (S.circles_by_department ?? []).map((i) => [i.name ?? 'بلا إدارة', i.n, i.sessions]),
+    },
+  ];
+}
+
+async function exportIt(kind) {
+  if (!S) { toast('لا بيانات بعد.', 'error'); return; }
+  try {
+    const { toXlsx, toPdf } = await import('../../assets/export.js');
+    const sheets = sheetsFromStats();
+
+    if (kind === 'xlsx') {
+      toast('جارٍ تجهيز الملف…');
+      const r = await toXlsx(sheets, {
+        filename: 'إحصائيات وَنَس', what: 'الإحصائيات',
+        from: F.from || null, to: F.to || null,
+      });
+      toast(`صُدِّر ${fmtNum(r.rows)} صفًّا.`, 'ok');
+      return;
+    }
+
+    toast('سيفتح مربّع الطباعة — اختاري «حفظ بصيغة PDF».');
+    await toPdf({
+      title: 'الإحصائيات',
+      subtitle: periodText(),
+      what: 'الإحصائيات',
+      from: F.from || null, to: F.to || null,
+      sections: sheets.map((s) => ({ title: s.name, head: s.head, body: s.body })),
+    });
+  } catch (e) {
+    toast(`تعذّر التصدير: ${e.message ?? e}`, 'error');
+  }
+}
+
+/* ------------------------------------------------------------------
+   الإقلاع
+   ------------------------------------------------------------------ */
+
+const d = await sb.from('departments').select('id,name_ar')
+  .eq('is_active', true).order('sort_order');
+departments = d.error ? [] : (d.data ?? []);
+[F.from, F.to] = RANGES['هذه السنة']();
+renderFilters();
+await load();
+</script>
+
+</body>
+</html>

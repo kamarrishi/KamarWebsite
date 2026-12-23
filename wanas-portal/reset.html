@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>تعيين كلمة مرور جديدة | وَنَس</title>
+<link rel="icon" href="images/favicon-64.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/portal.css">
+</head>
+<body>
+
+<div class="auth-wrap">
+  <section class="auth-art">
+    <div>
+      <img class="mark" src="images/logo-mark.png" alt="" onerror="this.style.visibility='hidden'">
+      <h1>تعيين كلمة مرور جديدة</h1>
+      <p class="tag">رفيقة النفس في وحدتها</p>
+    </div>
+    <p class="note">
+      اختاري كلمة مرور لا تستخدمينها في أي موقع آخر، ولا تشاركيها مع أحد.
+      الإدارة نفسها لا ترى كلمة مرورك — فهي مشفّرة ولا تُخزَّن كنص.
+    </p>
+  </section>
+
+  <section class="auth-form">
+    <div class="auth-card">
+      <h2>كلمة مرور جديدة</h2>
+      <p class="sub">عشرة أحرف على الأقل.</p>
+
+      <div id="notice"></div>
+
+      <form id="resetForm" novalidate>
+        <div class="field">
+          <label for="pw1">كلمة المرور الجديدة</label>
+          <input class="input" id="pw1" type="password" minlength="10" required
+                 autocomplete="new-password">
+        </div>
+        <div class="field">
+          <label for="pw2">تأكيد كلمة المرور</label>
+          <input class="input" id="pw2" type="password" minlength="10" required
+                 autocomplete="new-password">
+        </div>
+        <button class="btn btn-primary btn-block" id="saveBtn" type="submit">حفظ</button>
+      </form>
+
+      <div class="sep"></div>
+      <a class="btn btn-ghost btn-block btn-sm" href="index.html">العودة لتسجيل الدخول</a>
+    </div>
+  </section>
+</div>
+
+<div id="toasts"></div>
+
+<script type="module">
+import { sb } from './assets/supabase.js';
+import { $, esc, applyTheme } from './assets/ui.js';
+
+applyTheme();
+
+const notice = $('#notice');
+const btn = $('#saveBtn');
+
+// الرابط في البريد يحمل جلسة استعادة مؤقتة يلتقطها العميل تلقائيًا
+let ready = false;
+sb.auth.onAuthStateChange((event, session) => {
+  if (event === 'PASSWORD_RECOVERY' || session) ready = true;
+});
+
+(async () => {
+  const { data: { session } } = await sb.auth.getSession();
+  if (session) { ready = true; return; }
+  setTimeout(() => {
+    if (!ready) {
+      notice.innerHTML =
+        `<div class="alert warn"><b>رابط غير صالح أو منتهٍ</b>` +
+        `اطلبي رابطًا جديدًا من صفحة تسجيل الدخول.</div>`;
+      btn.disabled = true;
+    }
+  }, 1500);
+})();
+
+$('#resetForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  notice.innerHTML = '';
+
+  const a = $('#pw1').value, b = $('#pw2').value;
+  if (a.length < 10) {
+    notice.innerHTML = `<div class="alert err">كلمة المرور قصيرة — عشرة أحرف على الأقل.</div>`;
+    return;
+  }
+  if (a !== b) {
+    notice.innerHTML = `<div class="alert err">الكلمتان غير متطابقتين.</div>`;
+    return;
+  }
+
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> جارٍ الحفظ…';
+
+  const { error } = await sb.auth.updateUser({ password: a });
+  if (error) {
+    notice.innerHTML = `<div class="alert err">${esc(error.message)}</div>`;
+    btn.disabled = false;
+    btn.textContent = 'حفظ';
+    return;
+  }
+
+  try {
+    const { data: { user } } = await sb.auth.getUser();
+    if (user) await sb.from('profiles').update({ must_change_password: false }).eq('id', user.id);
+    await sb.rpc('log_action', { p_action: 'auth.password_reset', p_entity_type: 'user' });
+  } catch { /* لا يمنع نجاح التغيير */ }
+
+  await sb.auth.signOut();
+  location.replace('index.html?reason=reset_ok');
+});
+</script>
+
+</body>
+</html>
