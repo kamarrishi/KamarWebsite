@@ -337,7 +337,7 @@ h1,h2{font-size:clamp(28px,3.6vw,42px);line-height:1.5;letter-spacing:-.5px;marg
   border-top:1px solid rgba(253,250,246,.15);padding-top:20px;
   display:flex;flex-wrap:wrap;gap:14px;justify-content:space-between;font-size:12px;
 }
-.credit{color:#b79e85}
+.credit{color:#b79e85;flex-basis:100%;text-align:center;margin-top:4px}
 .credit a{color:#e4d3bf;border-bottom:1px solid rgba(228,211,191,.35);transition:color .3s,border-color .3s}
 .credit a:hover{color:#fdfaf6;border-color:#fdfaf6}
 
