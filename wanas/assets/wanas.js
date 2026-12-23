@@ -363,7 +363,7 @@ var WANAS_BASE = (function () {
   function observeNew(root) {
     var items = $$('[data-rv]', root);
     items.forEach(function (el, i) {
-      el.style.setProperty('--d', (i % 6 * 0.08).toFixed(2) + 's');
+      el.style.setProperty('--d', (i % 6 * 0.04).toFixed(2) + 's');
       if (io) io.observe(el); else el.classList.add('seen');
     });
   }

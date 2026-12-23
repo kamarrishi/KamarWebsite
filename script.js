@@ -219,7 +219,7 @@ const revealItems = document.querySelectorAll('[data-reveal]');
 // تدرّج زمني لعناصر الشبكة الواحدة (بطاقات بجانب بعض)
 document.querySelectorAll('[data-stagger]').forEach((group) => {
   group.querySelectorAll('[data-reveal]').forEach((el, i) => {
-    el.style.setProperty('--rd', (i * 0.11).toFixed(2) + 's');
+    el.style.setProperty('--rd', (i * 0.05).toFixed(2) + 's');
   });
 });
 
