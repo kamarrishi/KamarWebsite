@@ -12,3 +12,6 @@ desktop.ini
 # توثيق داخلي — لا يُرفع
 wanas-portal/docs/
 wanas-portal/supabase/seed-demo.sql
+
+# نسخ احتياطية محلية — لا تُرفع
+*.backup-*

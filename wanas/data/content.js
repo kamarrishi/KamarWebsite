@@ -665,40 +665,12 @@ window.WANAS_DATA = {
      ------------------------------------------------------------------ */
   specialists: [
     {
-      name: "أمنية عصمت",
-      title: "إرشاد ودعم نفسي ووعي ذاتي",
-      qualifications: [], training: [], bio: "", interests: [],
-      whatsapp: "01275467017",
-      role: "مشرفة دائرة",
-      circles: ["دائرة التعافي من الخذلان والفقد"],
-      photo: "", status: "active"
-    },
-    {
       name: "آية عثمان",
       title: "لايف كوتش معتمدة من جامعة عين شمس",
       qualifications: [], training: [], bio: "", interests: [],
       whatsapp: "01111906627",
       role: "مشرفة دوائر",
       circles: ["دائرة شابات (18–25 سنة)", "دائرة بناء الثقة بالنفس"],
-      photo: "", status: "active"
-    },
-    {
-      name: "آية فتحي",
-      title: "إرشاد نفسي وأسري",
-      qualifications: [], training: [], bio: "", interests: [],
-      whatsapp: "01117453768",
-      role: "مشرفة دائرة",
-      circles: ["دائرة الأمهات الجدد (0–2 سنة)"],
-      photo: "", status: "active"
-    },
-    {
-      name: "هناء الوكيل",
-      title: "لايف كوتش وأخصائية صحة نفسية",
-      qualifications: [], training: [], bio: "",
-      interests: ["إرشاد أسري", "دعم نفسي", "تعديل سلوك"],
-      whatsapp: "01006810729",
-      role: "مشرفة دائرة",
-      circles: ["دائرة سيدات منتصف العمر (40–60 سنة)"],
       photo: "", status: "active"
     },
     {
@@ -727,15 +699,6 @@ window.WANAS_DATA = {
       whatsapp: "01063939602",
       role: "مشرفة دوائر",
       circles: ["دائرة أمهات أطفال ADHD", "دائرة أمهات أطفال التوحد"],
-      photo: "", status: "active"
-    },
-    {
-      name: "رنا وحيد حلمى",
-      title: "مرشدة نفسية وأسرية ومشيرة تعافي إدمان سلوكي",
-      qualifications: [], training: [], bio: "", interests: [],
-      whatsapp: "01105176548",
-      role: "مشرفة دائرة",
-      circles: ["دائرة التعافي من التحرش"],
       photo: "", status: "active"
     },
     {
@@ -802,15 +765,6 @@ window.WANAS_DATA = {
       photo: "", status: "active"
     },
     {
-      name: "شيرين محمد",
-      title: "دعم نفسي",
-      qualifications: [], training: [], bio: "", interests: [],
-      whatsapp: "01008413647",
-      role: "مشرفة دائرة",
-      circles: ["دائرة تقدير الذات"],
-      photo: "", status: "active"
-    },
-    {
       name: "نجلاء رشاد",
       title: "إرشاد نفسي وممارِسة علم نفس إيجابي",
       qualifications: [], training: [], bio: "", interests: [],
@@ -831,52 +785,12 @@ window.WANAS_DATA = {
 
     /* --- المسمى المهني لم يصل بعد من هؤلاء الأخصائيات --- */
     {
-      name: "إيمان بجاتو", title: "", qualifications: [], training: [], bio: "", interests: [],
-      role: "مشرفة دائرة",
-      circles: ["دائرة التعافي من آثار غياب الأب"],
-      photo: "", status: "active"
-    },
-    {
-      name: "د. مروة السيد", title: "", qualifications: [], training: [], bio: "", interests: [],
-      role: "مشرفة دائرة",
-      circles: ["دائرة المتزوجات (6–10 سنوات)"],
-      photo: "", status: "active"
-    },
-    {
-      name: "مها إبراهيم أحمد", title: "", qualifications: [], training: [], bio: "", interests: [],
-      role: "مشرفة دائرة",
-      circles: ["دائرة التعافي من التنمر والإساءة النفسية"],
-      photo: "", status: "active"
-    },
-    {
-      name: "نور سعد الدين وهبة",
-      title: "دعم نفسي وإرشاد وتعديل سلوك",
-      qualifications: ["دبلوم تربوي", "دبلوم تربية خاصة"],
-      training: [], bio: "", interests: [],
-      whatsapp: "01159028090",
-      role: "مشرفة دائرة",
-      circles: ["دائرة المطلقات"],
-      photo: "", status: "active"
-    },
-    {
       name: "رقية محمد",
       title: "أخصائية نفسية",
       qualifications: [], training: [], bio: "", interests: [],
       whatsapp: "01099874353",
       role: "مشرفة دائرة",
       circles: ["دائرة جلد الذات والنقد الداخلي"],
-      photo: "", status: "active"
-    },
-    {
-      name: "روضة سكر", title: "", qualifications: [], training: [], bio: "", interests: [],
-      role: "مشرفة دائرة",
-      circles: ["دائرة أمهات المراهقين"],
-      photo: "", status: "active"
-    },
-    {
-      name: "نورهان علي", title: "", qualifications: [], training: [], bio: "", interests: [],
-      role: "مشرفة دوائر",
-      circles: ["دائرة التعافي بعد الانفصال والعلاقات المؤذية", "دائرة التصالح مع الذات"],
       photo: "", status: "active"
     },
     {
@@ -893,12 +807,6 @@ window.WANAS_DATA = {
       whatsapp: "01013211182",
       role: "مشرفة دائرة",
       circles: ["دائرة المراهقات (13–17 سنة)"],
-      photo: "", status: "active"
-    },
-    {
-      name: "مروة اليماني", title: "", qualifications: [], training: [], bio: "", interests: [],
-      role: "مشرفة دائرة",
-      circles: ["دائرة الدعم النفسي لاضطرابات النوم"],
       photo: "", status: "active"
     },
     {
@@ -1006,31 +914,6 @@ window.WANAS_DATA = {
     {
       name: "نور محمد",
       role: "مديرة إدارة الأخصائيات",
-      titleText: "", qualifications: [], bio: "", duties: [],
-      section: ["management"],
-      whatsapp: "",
-      photo: "", status: "active"
-    },
-    {
-      name: "شيماء نجم",
-      role: "مسؤولة الإعلان والتسويق",
-      titleText: "تيم ليدر السوشيال ميديا",
-      qualifications: [], bio: "", duties: [],
-      section: ["management"],
-      whatsapp: "",
-      photo: "", status: "active"
-    },
-    {
-      name: "نسمة مبروك",
-      role: "مسؤولة الموارد البشرية (HR)",
-      titleText: "", qualifications: [], bio: "", duties: [],
-      section: ["management"],
-      whatsapp: "",
-      photo: "", status: "active"
-    },
-    {
-      name: "سارة سامي",
-      role: "مسؤولة التدريب والتطوير",
       titleText: "", qualifications: [], bio: "", duties: [],
       section: ["management"],
       whatsapp: "",
