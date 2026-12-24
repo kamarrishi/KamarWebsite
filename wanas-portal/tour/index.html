@@ -1,0 +1,748 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>جولة في بوابة وَنَس</title>
+<link rel="icon" href="../images/favicon.png">
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f5ece0; --bg-2:#ece0d0; --bg-3:#e2d2bd; --surface:#fdfaf6;
+  --brown:#4a3728; --brown-2:#6b5240; --brown-3:#8c6f57;
+  --accent:#a8846a; --line:#ddcbb5;
+  --ok:#7a9465; --warn:#c79a4a; --danger:#c0714a;
+  --r:14px; --r-sm:9px;
+  --ease:cubic-bezier(.4,0,.2,1);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{
+  font-family:'Tajawal',system-ui,sans-serif;background:var(--bg);color:var(--brown);
+  min-height:100dvh;display:flex;flex-direction:column;align-items:center;
+  padding:16px 14px 28px;line-height:1.75;-webkit-text-size-adjust:100%;
+}
+.wrap{width:100%;max-width:440px}
+
+/* ---------- الترويسة ---------- */
+header{text-align:center;margin-bottom:18px}
+header .mark{font-size:25px;font-weight:800;letter-spacing:.5px}
+header .sub{font-size:12.5px;color:var(--brown-3);margin-top:2px}
+
+/* ---------- اختيار الدور ---------- */
+.roles{display:grid;gap:9px;margin-bottom:16px}
+.role{
+  background:var(--surface);border:1.5px solid var(--line);border-radius:var(--r);
+  padding:13px 15px;text-align:right;cursor:pointer;font:inherit;color:inherit;
+  transition:border-color .2s,background .2s,transform .12s;
+}
+.role:hover{border-color:var(--accent)}
+.role:active{transform:scale(.99)}
+.role b{display:block;font-size:14.5px}
+.role span{font-size:12px;color:var(--brown-3)}
+.role.on{background:var(--brown);border-color:var(--brown);color:var(--bg)}
+.role.on span{color:rgba(245,236,224,.7)}
+
+/* ---------- الشاشة ---------- */
+.phone{
+  background:var(--brown);border-radius:26px;padding:9px;
+  box-shadow:0 18px 44px -16px rgba(74,55,40,.5);margin-bottom:14px;
+}
+.screen{
+  background:var(--bg);border-radius:19px;overflow:hidden;
+  height:430px;position:relative;
+}
+.sbar{
+  height:34px;background:var(--surface);border-bottom:1px solid var(--line);
+  display:flex;align-items:center;justify-content:space-between;padding:0 12px;
+  font-size:11.5px;font-weight:700;color:var(--brown);
+}
+.sbar .bars{font-size:14px;color:var(--brown-3)}
+.body{padding:12px;height:calc(100% - 34px);overflow:hidden;position:relative}
+
+/* عناصر وهمية */
+.ui-card{
+  background:var(--surface);border:1px solid var(--line);border-radius:var(--r-sm);
+  padding:10px 12px;margin-bottom:8px;
+}
+.ui-card h4{font-size:12.5px;margin-bottom:5px;font-weight:700}
+.ui-line{height:7px;background:var(--bg-3);border-radius:4px;margin:5px 0}
+.ui-line.s{width:45%} .ui-line.m{width:70%} .ui-line.l{width:92%}
+.ui-btn{
+  display:inline-block;background:var(--brown);color:var(--bg);
+  border-radius:7px;padding:7px 15px;font-size:12px;font-weight:600;
+}
+.ui-btn.ghost{background:transparent;border:1px solid var(--line);color:var(--brown-2)}
+.ui-pill{
+  display:inline-block;border-radius:20px;padding:3px 10px;font-size:10.5px;
+  font-weight:600;background:var(--bg-2);color:var(--brown-2);
+}
+.ui-pill.ok{background:#e8f0e2;color:#4e6b3a}
+.ui-pill.warn{background:#faf0dc;color:#8a6420}
+.ui-pill.danger{background:#fbe8de;color:#9d5230}
+.ui-field{
+  background:var(--surface);border:1px solid var(--line);border-radius:7px;
+  padding:8px 10px;font-size:11.5px;color:var(--brown-3);margin-bottom:7px;
+}
+.ui-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.ui-nav{
+  position:absolute;inset-inline-start:0;top:0;bottom:0;width:62%;
+  background:var(--brown);padding:14px 12px;
+  transform:translateX(105%);transition:transform .45s var(--ease);
+}
+.ui-nav.open{transform:translateX(0)}
+.ui-nav a{
+  display:block;color:rgba(245,236,224,.82);font-size:12.5px;
+  padding:7px 9px;border-radius:7px;margin-bottom:2px;text-decoration:none;
+}
+.ui-nav a.on{background:rgba(245,236,224,.14);color:#fff;font-weight:700}
+
+/* إبراز */
+.spot{
+  position:absolute;border:2.5px solid var(--accent);border-radius:9px;
+  box-shadow:0 0 0 2000px rgba(33,26,20,.42);
+  transition:all .45s var(--ease);opacity:0;pointer-events:none;
+}
+.spot.on{opacity:1}
+.tap{
+  position:absolute;width:30px;height:30px;border-radius:50%;
+  background:rgba(168,132,106,.4);border:2px solid var(--accent);
+  transform:translate(-50%,-50%) scale(0);pointer-events:none;
+}
+.tap.go{animation:tap .7s var(--ease)}
+@keyframes tap{
+  0%{transform:translate(-50%,-50%) scale(0);opacity:1}
+  70%{transform:translate(-50%,-50%) scale(1.5);opacity:.5}
+  100%{transform:translate(-50%,-50%) scale(1.9);opacity:0}
+}
+
+/* ---------- الشرح ---------- */
+.cap{
+  background:var(--surface);border:1px solid var(--line);border-radius:var(--r);
+  padding:14px 16px;min-height:104px;margin-bottom:12px;
+}
+.cap .step{font-size:11px;color:var(--brown-3);font-weight:700;margin-bottom:5px}
+.cap p{font-size:14px;line-height:1.95}
+.cap .hint{
+  font-size:12px;color:var(--brown-3);margin-top:8px;
+  border-top:1px solid var(--line);padding-top:8px;
+}
+
+/* ---------- التحكم ---------- */
+.bar{display:flex;align-items:center;gap:8px}
+.bar button{
+  font:inherit;cursor:pointer;border-radius:10px;border:1px solid var(--line);
+  background:var(--surface);color:var(--brown);padding:10px 14px;font-size:13px;
+  font-weight:600;transition:background .2s,border-color .2s;
+}
+.bar button:hover:not(:disabled){border-color:var(--accent)}
+.bar button:disabled{opacity:.4;cursor:default}
+.bar .play{background:var(--brown);color:var(--bg);border-color:var(--brown);flex:1}
+.prog{height:4px;background:var(--bg-3);border-radius:3px;margin:12px 0 10px;overflow:hidden}
+.prog i{display:block;height:100%;background:var(--accent);width:0;transition:width .35s var(--ease)}
+.dots{display:flex;gap:4px;justify-content:center;margin-bottom:12px;flex-wrap:wrap}
+.dots i{width:6px;height:6px;border-radius:50%;background:var(--bg-3);transition:background .25s}
+.dots i.on{background:var(--accent)}
+.dots i.done{background:var(--brown-3)}
+
+.note{
+  font-size:11.5px;color:var(--brown-3);text-align:center;margin-top:14px;
+  line-height:1.9;
+}
+.note a{color:var(--brown-2)}
+.voicebox{
+  display:flex;align-items:center;gap:7px;justify-content:center;
+  font-size:11.5px;color:var(--brown-3);margin-top:10px;
+}
+.voicebox input{accent-color:var(--brown);width:15px;height:15px}
+.warnbox{
+  background:#fdf1ea;border:1px solid #e8c4ae;border-radius:var(--r-sm);
+  padding:10px 12px;font-size:12px;color:#9d5230;margin-top:10px;display:none;
+}
+.warnbox.on{display:block}
+@media (prefers-reduced-motion:reduce){
+  *{animation-duration:.01ms !important;transition-duration:.01ms !important}
+}
+</style>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#4a3728">
+<link rel="apple-touch-icon" href="/images/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="وَنَس">
+<script>if('serviceWorker'in navigator)addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));</script>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="mark">وَنَس</div>
+    <div class="sub">جولة في بوابة الإدارة الداخلية</div>
+  </header>
+
+  <div class="roles" id="roles"></div>
+
+  <div class="phone">
+    <div class="screen">
+      <div class="sbar"><span id="scrTitle">لوحة التحكم</span><span class="bars">☰</span></div>
+      <div class="body" id="scrBody"></div>
+      <div class="ui-nav" id="scrNav"></div>
+      <div class="spot" id="spot"></div>
+      <div class="tap" id="tap"></div>
+    </div>
+  </div>
+
+  <div class="prog"><i id="progBar"></i></div>
+  <div class="dots" id="dots"></div>
+
+  <div class="cap">
+    <div class="step" id="stepNum"></div>
+    <p id="capText">اختاري دورك من الأعلى، ثم ابدئي الجولة.</p>
+    <div class="hint" id="capHint" hidden></div>
+  </div>
+
+  <div class="bar">
+    <button id="prev" disabled>السابق</button>
+    <button id="play" class="play">ابدئي الجولة</button>
+    <button id="next">التالي</button>
+  </div>
+
+  <div class="voicebox">
+    <input type="checkbox" id="snd" checked>
+    <label for="snd">الشرحُ بالصوت</label>
+  </div>
+  <div class="warnbox" id="novoice">
+    الصوتُ لا يعمل على هذا الجهاز: إمّا أنه لا يحمل صوتًا عربيًّا، وإمّا أن الهاتف صامت.
+    وتمضي الجولةُ بمهلة القراءة، والشرحُ كاملٌ مكتوبٌ تحت كل شاشة.
+  </div>
+
+  <p class="note">
+    الشاشاتُ هنا <b>مرسومةٌ للتوضيح</b>، ولا تحمل أيَّ بياناتٍ حقيقية.<br>
+    <a href="../">الرجوع إلى البوابة</a>
+  </p>
+</div>
+
+<script>
+/* =====================================================================
+   جولة وَنَس
+   ---------------------------------------------------------------------
+   الشاشات مرسومةٌ هنا ولا تُلتقط من البوابة. والسبب أن أي لقطةٍ حقيقية
+   تحمل أسماء أعضاء الفريق وأسماء الدوائر، وهذه الصفحة تُفتح قبل تسجيل
+   الدخول — فتصير البيانات معروضةً على مَن لم يدخل بعد.
+   والرسمُ كذلك يبقى صحيحًا حين تتغيّر البيانات، ويخفّ على الشبكة.
+
+   والصوت من المتصفح نفسه (speechSynthesis)، لا من خدمةٍ خارجية: فلا
+   يُرسَل نصٌّ إلى أحد، ولا يحتاج اشتراكًا، ويعمل بلا إنترنت بعد فتح
+   الصفحة. وإن لم يجد المتصفحُ صوتًا عربيًا، يبقى الشرح مكتوبًا كاملًا.
+   ===================================================================== */
+
+const UI = {
+  nav(active){
+    const items=['لوحة التحكم','الدوائر','التقارير','المهام','الملفات','التعميمات'];
+    return items.map(t=>`<a class="${t===active?'on':''}">${t}</a>`).join('');
+  },
+  dash(){ return `
+    <div class="ui-card"><h4>أهلًا بكِ</h4><div class="ui-line l"></div><div class="ui-line m"></div></div>
+    <div class="ui-row" style="gap:8px">
+      <div class="ui-card" style="flex:1;margin:0"><h4>الدوائر</h4><div style="font-size:20px;font-weight:800">٣</div></div>
+      <div class="ui-card" style="flex:1;margin:0"><h4>تقاريري</h4><div style="font-size:20px;font-weight:800">٧</div></div>
+    </div>
+    <div class="ui-card" style="margin-top:8px"><h4>آخر التنبيهات</h4>
+      <div class="ui-line l"></div><div class="ui-line m"></div></div>`; },
+  circles(){ return `
+    <div class="ui-card"><h4>دائرة بناء الثقة بالنفس</h4>
+      <div class="ui-row" style="margin:6px 0"><span class="ui-pill ok">نشطة</span><span class="ui-pill">٨ جلسات</span></div>
+      <div style="font-size:11.5px;line-height:2.1;color:var(--brown-2)">
+        المشرفة: <b>——</b> · <span style="color:var(--accent)">٠١٠٠٠٠٠٠٠٠٠</span><br>
+        الأخصائية: <b>أنا</b>
+      </div>
+    </div>
+    <div class="ui-card"><h4>دائرة إدارة المشاعر</h4>
+      <div class="ui-row" style="margin:6px 0"><span class="ui-pill ok">نشطة</span></div>
+      <div class="ui-line m"></div></div>`; },
+  newReport(){ return `
+    <div class="ui-card"><h4>تقرير جديد</h4>
+      <div style="font-size:11px;color:var(--brown-3);margin:7px 0 3px">النوع</div>
+      <div class="ui-field">اعتذار عن الحضور ▾</div>
+      <div style="font-size:11px;color:var(--brown-3);margin:3px 0 3px">العنوان</div>
+      <div class="ui-field">اعتذار عن جلسة الثلاثاء</div>
+      <div style="font-size:11px;color:var(--brown-3);margin:3px 0 3px">التفاصيل</div>
+      <div class="ui-field" style="height:54px">ظرف طارئ، وأبلغت المشرفة.</div>
+      <div class="ui-row" style="justify-content:flex-start;margin-top:8px">
+        <span class="ui-btn">إرسال</span><span class="ui-btn ghost">حفظ كمسودة</span>
+      </div>
+    </div>`; },
+  reportList(){ return `
+    <div class="ui-card"><div class="ui-row" style="justify-content:space-between">
+      <b style="font-size:12.5px">اعتذار عن جلسة الثلاثاء</b><span class="ui-pill warn">قيد المراجعة</span></div>
+      <div class="ui-line m" style="margin-top:7px"></div></div>
+    <div class="ui-card"><div class="ui-row" style="justify-content:space-between">
+      <b style="font-size:12.5px">تقرير أسبوعي</b><span class="ui-pill ok">تمت الموافقة</span></div>
+      <div class="ui-line s" style="margin-top:7px"></div></div>
+    <div class="ui-card"><div class="ui-row" style="justify-content:space-between">
+      <b style="font-size:12.5px">انقطاع الحضور</b><span class="ui-pill danger">يحتاج إلى تعديل</span></div>
+      <div class="ui-line m" style="margin-top:7px"></div></div>`; },
+  review(){ return `
+    <div class="ui-card"><h4>تقرير مشكلات — إدارة الدوائر</h4>
+      <div class="ui-line l"></div><div class="ui-line l"></div><div class="ui-line m"></div>
+      <div class="ui-row" style="margin-top:10px">
+        <span class="ui-btn">الموافقة</span>
+        <span class="ui-btn ghost">إرجاع للتعديل</span>
+      </div>
+    </div>
+    <div class="ui-card"><h4>في انتظارك</h4>
+      <div class="ui-row" style="justify-content:space-between;margin-top:4px">
+        <div class="ui-line m" style="margin:0"></div><span class="ui-pill warn">٤</span></div></div>`; },
+  stats(){ return `
+    <div class="ui-row" style="gap:8px">
+      <div class="ui-card" style="flex:1;margin:0"><h4>الدوائر</h4><div style="font-size:19px;font-weight:800">٣٩</div></div>
+      <div class="ui-card" style="flex:1;margin:0"><h4>الفريق</h4><div style="font-size:19px;font-weight:800">٢٦</div></div>
+    </div>
+    <div class="ui-card" style="margin-top:8px"><h4>التقارير حسب الحالة</h4>
+      <div class="ui-row" style="gap:5px;margin-top:7px">
+        <span class="ui-pill">مسودة ٢</span><span class="ui-pill warn">مراجعة ٤</span><span class="ui-pill ok">موافقة ٩</span></div>
+      <div class="ui-row" style="margin-top:10px"><span class="ui-btn ghost">تصدير PDF</span><span class="ui-btn ghost">Excel</span></div>
+    </div>`; },
+  users(){ return `
+    <div class="ui-card"><h4>إضافة عضوة</h4>
+      <div class="ui-field">الاسم الكامل</div>
+      <div class="ui-field">البريد الإلكتروني</div>
+      <div class="ui-field">الإدارة ▾</div>
+      <div class="ui-field">الدور ▾</div>
+      <div class="ui-row" style="margin-top:6px"><span class="ui-btn">إنشاء الحساب</span></div>
+    </div>
+    <div class="ui-card"><div class="ui-row" style="justify-content:space-between">
+      <div class="ui-line m" style="margin:0"></div><span class="ui-pill ok">نشطة</span></div></div>`; },
+  privacy(){ return `
+    <div class="ui-card" style="border-color:#e8c4ae;background:#fdf1ea">
+      <h4 style="color:#9d5230">ما لا يُكتب هنا</h4>
+      <div style="font-size:11.5px;line-height:2.2;color:#9d5230">
+        ✕ اسم مشارِكة &nbsp; ✕ رقمها<br>
+        ✕ ما أفصحت به &nbsp; ✕ حالتها<br>
+        ✕ صور الجلسة &nbsp; ✕ روابط المجموعات
+      </div>
+    </div>
+    <div class="ui-card" style="border-color:#cadcc0;background:#f0f5ec">
+      <h4 style="color:#4e6b3a">اكتبي بدلها</h4>
+      <div style="font-size:11.5px;line-height:2.2;color:#4e6b3a">
+        «حالة تحتاج تصعيدًا — تواصلتُ مع المسؤولة»<br>
+        «الحضور ٣ من ٧»
+      </div>
+    </div>`; },
+  notif(){ return `
+    <div class="ui-card" style="border-right:3px solid var(--accent)">
+      <div class="ui-row" style="justify-content:space-between">
+        <b style="font-size:12px">تقريرٌ يحتاج إلى تعديل</b><span class="ui-pill danger">جديد</span></div>
+      <div class="ui-line l" style="margin-top:6px"></div></div>
+    <div class="ui-card" style="border-right:3px solid var(--accent)">
+      <div class="ui-row" style="justify-content:space-between">
+        <b style="font-size:12px">تعميمٌ جديد من الإدارة</b><span class="ui-pill danger">جديد</span></div>
+      <div class="ui-line m" style="margin-top:6px"></div></div>
+    <div class="ui-card"><div class="ui-line m"></div><div class="ui-line s"></div></div>`; },
+
+  files(){ return `
+    <div class="ui-row" style="gap:6px;margin-bottom:8px">
+      <span class="ui-pill">الكل</span><span class="ui-pill">نماذج</span><span class="ui-pill">أدلّة</span></div>
+    <div class="ui-card"><div class="ui-row" style="justify-content:space-between">
+      <b style="font-size:12px">📁 نماذج التقارير</b><span class="ui-pill">٤ ملفات</span></div></div>
+    <div class="ui-card"><div class="ui-row" style="justify-content:space-between">
+      <b style="font-size:12px">📄 دليل المشرفة والأخصائية</b><span class="ui-pill ok">v3</span></div>
+      <div style="font-size:10.5px;color:var(--brown-3);margin-top:5px">النسخ السابقة محفوظة</div></div>
+    <div class="ui-row" style="margin-top:8px"><span class="ui-btn">رفع ملف</span></div>`; },
+
+  tasks(){ return `
+    <div class="ui-card"><div class="ui-row" style="justify-content:space-between">
+      <b style="font-size:12px">تجهيز خطة الأسبوع</b><span class="ui-pill warn">قيد العمل</span></div>
+      <div style="font-size:10.5px;color:var(--brown-3);margin-top:5px">تنتهي: الخميس</div></div>
+    <div class="ui-card"><div class="ui-row" style="justify-content:space-between">
+      <b style="font-size:12px">مراجعة نموذج الحضور</b><span class="ui-pill">جديدة</span></div></div>
+    <div class="ui-card"><div class="ui-row" style="justify-content:space-between">
+      <b style="font-size:12px">رفع تقرير الشهر</b><span class="ui-pill ok">تمّت</span></div></div>`; },
+
+  ann(){ return `
+    <div class="ui-card" style="border-color:var(--accent)">
+      <b style="font-size:12.5px">تغيير موعد الاجتماع الأسبوعي</b>
+      <div class="ui-line l" style="margin-top:6px"></div><div class="ui-line m"></div>
+      <div class="ui-row" style="margin-top:9px;justify-content:space-between">
+        <span class="ui-btn">تأكيد الاطّلاع</span><span class="ui-pill warn">لم تؤكّدي بعد</span></div></div>
+    <div class="ui-card"><div class="ui-row" style="justify-content:space-between">
+      <div class="ui-line m" style="margin:0"></div><span class="ui-pill ok">أكّدتِ</span></div></div>`; },
+
+  annAdmin(){ return `
+    <div class="ui-card"><h4>تعميم جديد</h4>
+      <div class="ui-field">العنوان</div>
+      <div class="ui-field" style="height:44px">النص</div>
+      <div class="ui-field">إلى: كل الفريق ▾</div>
+      <div class="ui-row" style="margin-top:6px"><span class="ui-btn">نشر</span></div></div>
+    <div class="ui-card"><div class="ui-row" style="justify-content:space-between">
+      <b style="font-size:12px">اطّلع عليه</b><span class="ui-pill ok">١٨ من ٢٦</span></div></div>`; },
+
+  meetings(){ return `
+    <div class="ui-card"><div class="ui-row" style="justify-content:space-between">
+      <b style="font-size:12px">اجتماع إدارة الدوائر</b><span class="ui-pill">٢ يناير</span></div>
+      <div class="ui-line l" style="margin-top:6px"></div>
+      <div style="font-size:10.5px;color:var(--brown-3);margin-top:5px">القرارات: ٣ · الحضور: ٦</div></div>
+    <div class="ui-row" style="margin-top:8px"><span class="ui-btn">تسجيل محضر</span></div>`; },
+
+  sched(){ return `
+    <div class="ui-card"><h4>الجدول الأسبوعي</h4>
+      <div style="overflow-x:auto;margin-top:6px">
+      <table style="border-collapse:collapse;font-size:10px;width:100%">
+        <tr><th style="border:1px solid var(--line);padding:4px">اليوم</th>
+            <th style="border:1px solid var(--line);padding:4px">الدائرة</th>
+            <th style="border:1px solid var(--line);padding:4px">الوقت</th></tr>
+        <tr><td style="border:1px solid var(--line);padding:4px">الأحد</td>
+            <td style="border:1px solid var(--line);padding:4px">———</td>
+            <td style="border:1px solid var(--line);padding:4px">٧ م</td></tr>
+        <tr><td style="border:1px solid var(--line);padding:4px">الثلاثاء</td>
+            <td style="border:1px solid var(--line);padding:4px">———</td>
+            <td style="border:1px solid var(--line);padding:4px">٨ م</td></tr>
+      </table></div></div>`; },
+
+  team(){ return `
+    <div class="ui-card"><div class="ui-row" style="justify-content:space-between">
+      <div><div class="ui-line m" style="width:90px"></div>
+        <div style="font-size:10.5px;color:var(--brown-3)">إدارة الدوائر</div></div>
+      <span class="ui-pill ok">نشطة</span></div></div>
+    <div class="ui-card"><div class="ui-row" style="justify-content:space-between">
+      <div><div class="ui-line m" style="width:70px"></div>
+        <div style="font-size:10.5px;color:var(--brown-3)">إدارة الأخصائيات</div></div>
+      <span class="ui-pill ok">نشطة</span></div></div>
+    <div class="ui-card"><div class="ui-row" style="justify-content:space-between">
+      <div class="ui-line s" style="margin:0"></div><span class="ui-pill">موقوفة</span></div></div>`; },
+
+  depts(){ return `
+    <div class="ui-card"><div class="ui-row" style="justify-content:space-between">
+      <b style="font-size:12px">إدارة الدوائر</b><span class="ui-pill">٨ أعضاء</span></div></div>
+    <div class="ui-card"><div class="ui-row" style="justify-content:space-between">
+      <b style="font-size:12px">إدارة الأخصائيات</b><span class="ui-pill">١٢ عضوة</span></div></div>
+    <div class="ui-row" style="margin-top:8px"><span class="ui-btn">إضافة إدارة</span></div>`; },
+
+  roles(){ return `
+    <div class="ui-card"><h4>الأدوار والصلاحيات</h4>
+      <div style="font-size:10.5px;color:var(--brown-3);margin:6px 0">اختاري ما يراه كل دور</div>
+      <div class="ui-row" style="justify-content:space-between;font-size:11px;padding:4px 0;border-bottom:1px solid var(--line)">
+        <span>عرض كل التقارير</span><span>☐ عضوة &nbsp; ☑ مديرة</span></div>
+      <div class="ui-row" style="justify-content:space-between;font-size:11px;padding:4px 0;border-bottom:1px solid var(--line)">
+        <span>مراجعة التقارير</span><span>☐ عضوة &nbsp; ☑ مديرة</span></div>
+      <div class="ui-row" style="justify-content:space-between;font-size:11px;padding:4px 0">
+        <span>إدارة الحسابات</span><span>☐ عضوة &nbsp; ☐ مديرة</span></div></div>`; },
+
+  audit(){ return `
+    <div class="ui-card"><h4>سجل العمليات</h4>
+      <div style="font-size:10.5px;line-height:2.3;color:var(--brown-2);margin-top:5px">
+        ——— · أنشأت حسابًا · ٣:١٤ م<br>
+        ——— · وافقت على تقرير · ٢:٠٨ م<br>
+        ——— · أوقفت حسابًا · أمس<br>
+        ——— · رفعت ملفًا · أمس
+      </div></div>
+    <div style="font-size:10.5px;color:var(--brown-3);text-align:center">كل خطوة باسم فاعلها ووقتها</div>`; },
+
+  settings(){ return `
+    <div class="ui-card"><h4>إعدادات النظام</h4>
+      <div class="ui-row" style="justify-content:space-between;font-size:11.5px;padding:6px 0;border-bottom:1px solid var(--line)">
+        <span>اسم المبادرة</span><span style="color:var(--brown-3)">وَنَس</span></div>
+      <div class="ui-row" style="justify-content:space-between;font-size:11.5px;padding:6px 0;border-bottom:1px solid var(--line)">
+        <span>التسجيل العام</span><span class="ui-pill danger">مغلق</span></div>
+      <div class="ui-row" style="justify-content:space-between;font-size:11.5px;padding:6px 0">
+        <span>أنواع التقارير</span><span style="color:var(--brown-3)">٦ أنواع</span></div></div>`; },
+};
+
+/* ---------------- المسارات ---------------- */
+const TRACKS = {
+  member: {
+    label:'مشرفة أو أخصائية',
+    desc:'تكتبين التقارير، وتعتذرين عن الحضور، وتتابعين دائرتك',
+    steps:[
+      { t:'الدخول', screen:'dash', title:'لوحة التحكم',
+        say:'هذه أوّل شاشة تظهر لكِ بعد تسجيل الدخول. تعرض دوائرك، وعدد تقاريرك، وآخر التنبيهات، في مكان واحد.',
+        hint:'الرابط: wanas-portal.pages.dev — احفظيه على الشاشة الرئيسية في هاتفك.' },
+
+      { t:'القائمة', screen:'dash', title:'لوحة التحكم', nav:'لوحة التحكم', tapAt:[22,17],
+        say:'من هذه العلامة في أعلى الشاشة تفتحين القائمة. ومنها تصلين إلى كل أقسام البوابة.' },
+
+      { t:'الإشعارات', screen:'notif', title:'الإشعارات',
+        say:'وفي الإشعارات يصلك كلُّ ما يخصّك: تقريرٌ عاد إليكِ للتعديل، أو تعميمٌ جديد، أو مهمّةٌ أُسنِدت إليكِ.',
+        hint:'افتحيها أول كل يوم. ما يحتاج ردًّا منكِ يظهر هنا قبل غيره.' },
+
+      { t:'دائرتك', screen:'circles', title:'الدوائر',
+        say:'في صفحة الدوائر تجدين دائرتك. وتحت اسمها يظهر اسم المشرفة واسم الأخصائية. فإن كنتِ إحداهما، ظهرت كلمة «أنا» أمام اسمك.' },
+
+      { t:'شريكتك', screen:'circles', title:'الدوائر', spot:[14,92,196,22],
+        say:'تقوم كل دائرة على اثنتين: مشرفة تدير الجلسة، وأخصائية تسندها نفسيًا. وكلٌّ منهما ترى الأخرى هنا، وتتواصل معها خارج النظام.',
+        hint:'لا توجد مراسلة داخل النظام. التواصل بينكما بالهاتف أو عبر واتساب.' },
+
+      { t:'تقرير جديد', screen:'newReport', title:'تقرير جديد',
+        say:'لكتابة تقرير: افتحي التقارير، ثم اضغطي «تقرير جديد». اختاري النوع، واكتبي عنوانًا واضحًا وتفاصيل مختصرة.' },
+
+      { t:'الاعتذار', screen:'newReport', title:'تقرير جديد', spot:[22,36,186,26], tapAt:[120,48],
+        say:'فإن لم تستطيعي حضور جلسة، اختاري النوع «اعتذار عن الحضور». يصل إشعارٌ إلى مديرة إدارتك في الحال، ويبقى اعتذارك مسجَّلًا.',
+        hint:'الرسالة قد تُقرأ ثم تُنسى. أمّا الاعتذار المسجَّل فيبقى، وإن سُئلتِ عنه بعد شهرين أجاب السجلُّ عنكِ.' },
+
+      { t:'مسودّة أم إرسال', screen:'newReport', title:'تقرير جديد', spot:[22,232,160,30],
+        say:'وما دمتِ تكتبين، احفظي عملك مسودّةً؛ فالمسودّة لا يراها أحدٌ غيرك. وحين تضغطين «إرسال» ينتقل التقرير إلى المراجعة، ولا يعود تعديله ممكنًا.' },
+
+      { t:'المتابعة', screen:'reportList', title:'التقارير',
+        say:'ومن صفحة التقارير تتابعين كل ما أرسلتِ. «قيد المراجعة» تعني أن مديرتك تقرؤه الآن. و«يحتاج إلى تعديل» تعني أنه عاد إليكِ، ومعه سببُ الإرجاع.' },
+
+      { t:'المشكلات', screen:'reportList', title:'التقارير', spot:[14,152,196,52],
+        say:'وإن واجهتك مشكلة في الدائرة — انقطاعٌ في الحضور، أو خلافٌ داخل المجموعة، أو موعدٌ لم يعد مناسبًا — فاكتبي تقرير مشكلات. وبيّني فيه: ما الذي يحدث، وما الذي جرّبتِه، وما الذي تحتاجينه.' },
+
+      { t:'المهام', screen:'tasks', title:'المهام والتكليفات',
+        say:'والمهام هي ما تُكلَّفين به من إدارتك. تفتحين المهمّة، وتغيّرين حالتها حين تبدئين، ثم حين تنتهين.',
+        hint:'تحديث الحالة ليس شكليًّا: عليه تعتمد إدارتك في معرفة ما أُنجز وما تعثّر.' },
+
+      { t:'الملفات', screen:'files', title:'مكتبة ملفات وَنَس',
+        say:'وفي المكتبة تجدين النماذج والأدلّة. ويمكنك رفع ملف، فإن رفعتِ نسخةً أحدث من ملفٍ موجود، حُفظت النسخة الجديدة ولم تُمحَ القديمة.',
+        hint:'الملفات محميّة: لا تُفتح برابطٍ عام، بل بتسجيل الدخول وحده.' },
+
+      { t:'الجداول', screen:'sched', title:'الجداول والخطط',
+        say:'والجداول تعرض مواعيد الجلسات والخطط. راجعيها إن تغيّر موعدٌ أو أُضيفت دائرة.' },
+
+      { t:'التعاميم', screen:'ann', title:'الإعلانات والتعاميم',
+        say:'والتعاميم هي ما تُرسله الإدارة إلى الفريق. وبعضها يطلب منكِ تأكيد الاطّلاع، فاضغطي الزر كي تعرف الإدارة أن الرسالة وصلت.',
+        hint:'ما دمتِ لم تؤكّدي، تظهرين في قائمة مَن لم يطّلع بعد.' },
+
+      { t:'الخصوصية', screen:'privacy', title:'مهمٌّ جدًّا',
+        say:'وتبقى قاعدةٌ واحدة فوق كل ما سبق. هذا النظام إداريٌّ، وليس ملفًّا للمشارِكات. فلا يُكتب فيه اسمُ مشارِكة، ولا رقمها، ولا شيءٌ مما أفصحت به.',
+        hint:'فإن احتاج الأمر تفصيلًا حقيقيًّا، فالقناة شفهية: اتصلي بمديرة إدارتك. وما يحتاج سرّيةً لا يُكتب في نظامٍ يقرؤه غيرك.' },
+    ]
+  },
+
+  manager: {
+    label:'مديرة إدارة',
+    desc:'تراجعين تقارير فريقك، وتوزّعين المهام، وتتابعين الدوائر',
+    steps:[
+      { t:'البداية', screen:'dash', title:'لوحة التحكم',
+        say:'بصفتك مديرة إدارة، تعرض لوحة التحكم حالة إدارتك: التقارير التي تنتظر مراجعتك، والدوائر، وأعضاء الفريق.' },
+
+      { t:'في انتظارك', screen:'review', title:'مراجعة التقارير', spot:[14,150,196,46],
+        say:'ما إن تُرسل عضوةٌ من فريقك تقريرًا، حتى يصلك إشعار. والتقارير المنتظِرة يظهر عددها هنا.' },
+
+      { t:'المراجعة', screen:'review', title:'مراجعة التقارير',
+        say:'تفتحين التقرير وتقرئينه. وأمامك خياران: الموافقة عليه، أو إرجاعه للتعديل.' },
+
+      { t:'الإرجاع', screen:'review', title:'مراجعة التقارير', spot:[100,108,92,28], tapAt:[146,122],
+        say:'فإن أرجعتِه، فاكتبي السبب. العضوة ترى السبب، فتُعدّل وتُرسل من جديد. وبغير سببٍ لا تعرف ما الذي تُصلحه.',
+        hint:'الإرجاع ليس عقابًا، بل هو أسرعُ طريقٍ إلى تقريرٍ مفيد.' },
+
+      { t:'حدودك', screen:'reportList', title:'التقارير',
+        say:'وأنتِ ترين تقارير إدارتك وحدها. فمديرة الإدارة الأخرى لا ترى تقاريرك، ولا ترين أنتِ تقاريرها.',
+        hint:'وهذا مطبَّقٌ في قاعدة البيانات نفسها، لا بإخفاء الأزرار. فمن لا يحقُّ له أن يقرأ، لا يصله شيءٌ أصلًا.' },
+
+      { t:'الدوائر', screen:'circles', title:'إدارة الدوائر',
+        say:'ومن صفحة الدوائر تُسنِدين لكل دائرة مشرفةً وأخصائية. وما إن تربطي عضوةً بدائرة، حتى تظهر لها في حسابها، ويرى كلٌّ منهما الأخرى.' },
+
+      { t:'فريقك', screen:'team', title:'أعضاء الفريق',
+        say:'وصفحة الفريق تعرض أعضاء إدارتك وحالة كلٍّ منهنّ. ومنها تعرفين مَن لم تدخل البوابة بعد.' },
+
+      { t:'المهام', screen:'tasks', title:'المهام والتكليفات',
+        say:'والمهام هي كيف تُوزّعين العمل. تكتبين المهمّة، وتُسنِدينها لعضوة، وتضعين لها موعدًا. وتتابعين حالتها هنا.',
+        hint:'المهمّة المكتوبة أوضح من التكليف الشفهي، وتبقى مرجعًا إن اختلف الفهم.' },
+
+      { t:'التعاميم', screen:'annAdmin', title:'الإعلانات والتعاميم',
+        say:'وحين يلزم إبلاغ الفريق بشيء، اكتبي تعميمًا. ويمكنك أن تطلبي تأكيد الاطّلاع، فتعرفين مَن قرأ ومَن لم يقرأ بعد.' },
+
+      { t:'الاجتماعات', screen:'meetings', title:'سجل الاجتماعات',
+        say:'وبعد كل اجتماع، سجّلي محضره: الحضور، وما نوقش، والقرارات. فالقرار الذي لا يُكتب يُنسى، ويُعاد النقاش فيه من أوّله.' },
+
+      { t:'الجداول', screen:'sched', title:'الجداول والخطط',
+        say:'ومن الجداول تضعين مواعيد الجلسات وخطط الإدارة، فيراها فريقك.' },
+
+      { t:'الملفات', screen:'files', title:'مكتبة ملفات وَنَس',
+        say:'والمكتبة لنماذج إدارتك وأدلّتها. والرفع لا يمحو: كل نسخةٍ جديدة تُحفظ إلى جانب سابقتها.' },
+
+      { t:'الخصوصية', screen:'privacy', title:'مهمٌّ جدًّا',
+        say:'وإن وصلك تقريرٌ فيه اسمُ مشارِكة أو تفاصيلُ حالتها، فأرجعيه في الحال واطلبي إعادة صياغته. ليس هذا تشدُّدًا، بل هو أهمُّ شرطٍ في النظام كله.' },
+    ]
+  },
+
+  exec: {
+    label:'الإدارة العليا',
+    desc:'الصورة الشاملة، والحسابات، والصلاحيات، والسجل',
+    steps:[
+      { t:'الصورة الكاملة', screen:'stats', title:'الإحصائيات',
+        say:'تعرض صفحة الإحصائيات صورة المبادرة كاملةً: عدد الدوائر، وأعضاء الفريق، والتقارير موزَّعةً على حالاتها.' },
+
+      { t:'التصدير', screen:'stats', title:'الإحصائيات', spot:[20,196,160,28], tapAt:[60,210],
+        say:'ويمكنك تصدير أيِّ تقريرٍ بصيغة PDF أو إكسل، إن احتجتِ عرضه خارج النظام.' },
+
+      { t:'الإدارات', screen:'depts', title:'إدارات وَنَس',
+        say:'ومن صفحة الإدارات تُنشئين إدارةً جديدة حين تتوسّع المبادرة. ولا يحتاج ذلك إلى تعديلٍ في البرنامج.' },
+
+      { t:'الحسابات', screen:'users', title:'إدارة الحسابات',
+        say:'ومن صفحة الحسابات تُضيفين عضوةً جديدة: اسمها وبريدها، ثم تختارين إدارتها ودورها.',
+        hint:'لا يوجد تسجيلٌ عام. الحسابات تُنشأ من هنا وحدها.' },
+
+      { t:'كلمة المرور', screen:'users', title:'إدارة الحسابات', spot:[20,160,160,30],
+        say:'وما إن يُنشأ الحساب، حتى تظهر كلمة المرور مرةً واحدةً فقط. انسخيها وسلِّميها للعضوة، وهي تُغيّرها عند أول دخول.',
+        hint:'ولا تُخزَّن هذه الكلمة في أي مكان. فإن أُغلقت الشاشة قبل نسخها، لزم إنشاؤها من جديد.' },
+
+      { t:'الإيقاف', screen:'users', title:'إدارة الحسابات', spot:[20,248,160,30],
+        say:'وإن تركت عضوةٌ الفريقَ، فأوقفي حسابها. ويسري الإيقاف في الحال، حتى لو كانت البوابة مفتوحةً أمامها في تلك اللحظة.',
+        hint:'ولا يوجد حذف. الحساب يُوقَف ويبقى في السجل، كي لا يضيع ما عُمِل.' },
+
+      { t:'الصلاحيات', screen:'roles', title:'الأدوار والصلاحيات',
+        say:'وفي صفحة الأدوار تحدّدين ما يراه كلُّ دورٍ وما يفعله. فتُوسّعين صلاحيةً أو تضيّقينها من هنا، بلا حاجةٍ إلى مبرمج.',
+        hint:'وما تغيّرينه هنا يسري على قاعدة البيانات نفسها، لا على شكل الصفحة فقط.' },
+
+      { t:'السجل', screen:'audit', title:'سجل العمليات',
+        say:'وسجلُّ العمليات يحفظ كلَّ خطوةٍ حسّاسة: مَن أنشأ حسابًا، ومَن أوقفه، ومَن وافق على تقرير، ومتى. ولا يُمحى منه شيء.',
+        hint:'وهذا ما يجعل المساءلة ممكنةً بلا ظنّ: السؤال يُجاب من السجل، لا من الذاكرة.' },
+
+      { t:'الإعدادات', screen:'settings', title:'إعدادات النظام',
+        say:'ومن الإعدادات تضبطين أنواع التقارير وبيانات المبادرة. ولاحظي أن التسجيل العام مغلقٌ دائمًا، وهذا متعمَّد.' },
+
+      { t:'التعاميم', screen:'annAdmin', title:'الإعلانات والتعاميم',
+        say:'وحين يلزم إبلاغ الفريق كلِّه، اكتبي تعميمًا واطلبي تأكيد الاطّلاع، فتعرفين مَن وصلته الرسالة ومَن لم تصله.' },
+
+      { t:'الحدود', screen:'privacy', title:'مهمٌّ جدًّا',
+        say:'وتبقى القاعدة فوق الجميع، وعليكِ أنتِ قبل غيرك: هذا النظام لا يحتفظ بأيِّ سجلٍّ عن المشارِكات، لا في التقارير، ولا في الإحصائيات، ولا في سجلّ العمليات.' },
+    ]
+  },
+};
+
+
+
+/* ---------------- الحالة ---------------- */
+let track='member', i=0, playing=false, voice=null, timer=null;
+
+const $ = id=>document.getElementById(id);
+
+/* الصوت */
+function pickVoice(){
+  const vs=speechSynthesis.getVoices();
+  voice = vs.find(v=>/^ar-EG/i.test(v.lang))
+       || vs.find(v=>/^ar/i.test(v.lang)) || null;
+  $('novoice').classList.toggle('on', !voice && $('snd').checked);
+}
+speechSynthesis.onvoiceschanged = pickVoice;
+pickVoice(); setTimeout(pickVoice, 600);
+
+/* ---------------------------------------------------------------------
+   النطق — ولا يُوثق بـ`end` وحده.
+   ---------------------------------------------------------------------
+   المتصفح يُطلق `end` حتى حين لا يَنطق شيئًا: لا صوت عربي مثبَّت، أو
+   الصوت ممنوعٌ قبل لمسة المستخدمة، أو الجهاز صامت. فلو جعلنا `end`
+   إشارةَ الانتقال، انتقلت الجولةُ فورًا — وقد جرّبناها فمرّت العشر
+   خطوات في ست ثوانٍ، لا يُقرأ منها حرف.
+   وهذا ليس حالةً نادرة: أصواتُ العربية غائبةٌ عن أجهزةٍ كثيرة.
+   فالشرطُ أن نرى `start` أولًا. وإن لم يصل خلال جزءٍ من الثانية،
+   فالصوتُ لا يعمل — وتُقاس الخطوةُ حينئذٍ بزمن القراءة.
+   --------------------------------------------------------------------- */
+let voiceWorks = null;   // null = لم نعرف بعد
+
+function readingMs(text){ return Math.max(3800, text.length * 70); }
+
+function speak(text, done){
+  clearTimeout(timer);
+  speechSynthesis.cancel();
+
+  let started=false, settled=false, guard=null;
+  const finish = ()=>{ if(settled) return; settled=true; if(done) done(); };
+  const byReading = ()=>{ clearTimeout(timer); timer=setTimeout(finish, readingMs(text)); };
+
+  if (!$('snd').checked || !voice){ byReading(); return; }
+
+  const u=new SpeechSynthesisUtterance(text);
+  u.voice=voice; u.lang=voice.lang; u.rate=.92; u.pitch=1;
+  u.onstart = ()=>{
+    started=true; clearTimeout(guard);
+    if (voiceWorks !== true){ voiceWorks=true; $('novoice').classList.remove('on'); }
+  };
+  u.onend   = ()=>{ if (started) finish(); };     // بلا بداية، لا نهاية
+  u.onerror = ()=>{ if (!started){ clearTimeout(guard); noVoice(); byReading(); } };
+  speechSynthesis.speak(u);
+
+  guard = setTimeout(()=>{
+    if (!started){ speechSynthesis.cancel(); noVoice(); byReading(); }
+  }, 900);
+}
+
+function noVoice(){
+  if (voiceWorks === false) return;
+  voiceWorks = false;
+  $('novoice').classList.add('on');
+}
+
+/* الرسم */
+function render(){
+  const T=TRACKS[track], s=T.steps[i];
+  $('scrTitle').textContent = s.title || '';
+  $('scrBody').innerHTML = UI[s.screen] ? UI[s.screen]() : '';
+  $('scrNav').innerHTML = UI.nav(s.nav || '');
+  $('scrNav').classList.toggle('open', !!s.nav);
+
+  const sp=$('spot');
+  if (s.spot){
+    const [x,y,w,h]=s.spot;
+    sp.style.cssText=`inset-inline-start:${x}px;top:${y}px;width:${w}px;height:${h}px`;
+    sp.classList.add('on');
+  } else sp.classList.remove('on');
+
+  if (s.tapAt){
+    const tp=$('tap');
+    tp.style.cssText=`inset-inline-start:${s.tapAt[0]}px;top:${s.tapAt[1]}px`;
+    tp.classList.remove('go'); void tp.offsetWidth; tp.classList.add('go');
+  }
+
+  $('stepNum').textContent = `الخطوة ${i+1} من ${T.steps.length} · ${s.t}`;
+  $('capText').textContent = s.say;
+  const h=$('capHint');
+  if (s.hint){ h.hidden=false; h.textContent=s.hint; } else h.hidden=true;
+
+  $('progBar').style.width = ((i+1)/T.steps.length*100)+'%';
+  $('dots').innerHTML = T.steps.map((_,k)=>
+    `<i class="${k===i?'on':(k<i?'done':'')}"></i>`).join('');
+
+  $('prev').disabled = i===0;
+  $('next').disabled = i===T.steps.length-1;
+}
+
+function go(n){
+  clearTimeout(timer); speechSynthesis.cancel();
+  const T=TRACKS[track];
+  if (n<0 || n>=T.steps.length){ stop(); return; }
+  i=n; render();
+  if (playing) speak(T.steps[i].say, ()=>{ timer=setTimeout(()=>go(i+1), 700); });
+}
+
+function start(){
+  playing=true; $('play').textContent='إيقاف';
+  go(i);
+}
+function stop(){
+  playing=false; $('play').textContent='ابدئي الجولة';
+  clearTimeout(timer); speechSynthesis.cancel();
+}
+
+/* الأدوار */
+$('roles').innerHTML = Object.entries(TRACKS).map(([k,v])=>
+  `<button class="role ${k===track?'on':''}" data-k="${k}">
+     <b>${v.label}</b><span>${v.desc}</span></button>`).join('');
+
+$('roles').addEventListener('click', e=>{
+  const b=e.target.closest('.role'); if(!b) return;
+  stop(); track=b.dataset.k; i=0;
+  [...$('roles').children].forEach(c=>c.classList.toggle('on', c===b));
+  render();
+});
+
+$('play').onclick = ()=> playing ? stop() : start();
+$('next').onclick = ()=>{ const was=playing; stop(); go(i+1); if(was) start(); };
+$('prev').onclick = ()=>{ const was=playing; stop(); go(i-1); if(was) start(); };
+$('snd').onchange = ()=>{
+  $('novoice').classList.toggle('on', !voice && $('snd').checked);
+  if (!$('snd').checked) speechSynthesis.cancel();
+};
+
+document.addEventListener('keydown', e=>{
+  if (e.key==='ArrowLeft') $('next').click();
+  if (e.key==='ArrowRight') $('prev').click();
+  if (e.key===' '){ e.preventDefault(); $('play').click(); }
+});
+window.addEventListener('pagehide', ()=>speechSynthesis.cancel());
+
+render();
+</script>
+</body>
+</html>

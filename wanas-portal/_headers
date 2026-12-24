@@ -5,7 +5,7 @@
   Permissions-Policy: geolocation=(), camera=(), microphone=(), payment=()
   Cross-Origin-Opener-Policy: same-origin
   X-Robots-Tag: noindex, nofollow, noarchive, nosnippet
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://esm.sh; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://uezbwrqgbnqawgxkoaqp.supabase.co https://esm.sh; frame-ancestors 'none'; base-uri 'self'; form-action 'none'; object-src 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://esm.sh; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; worker-src 'self'; manifest-src 'self'; connect-src 'self' https://uezbwrqgbnqawgxkoaqp.supabase.co https://esm.sh; frame-ancestors 'none'; base-uri 'self'; form-action 'none'; object-src 'none'
 
 # =====================================================================
 # ملاحظتان على ما سبق، كي لا يُقرأ أقوى مما هو:

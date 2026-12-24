@@ -33,6 +33,12 @@
   .bar { height:7px; border-radius:99px; background:var(--bg-3); overflow:hidden }
   .bar i { display:block; height:100%; background:var(--accent) }
 </style>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#4a3728">
+<link rel="apple-touch-icon" href="/images/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="وَنَس">
+<script>if('serviceWorker'in navigator)addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));</script>
 </head>
 <body>
 
@@ -56,6 +62,13 @@ let team = [];
 let rows = [];
 
 const F = { department: '', status: '', search: '' };
+
+// ?gap=1 — الدوائر الناقصة طاقمًا، قادمةً من تنبيه لوحة التحكم.
+//
+// يُطبَّق بعد الجلب لا قبله: الخادم يُرجع ما يحقّ لها الاطّلاع عليه، وهذا
+// الفلتر لا يعدو كونه تضييقًا بصريًّا فوقه. فلو أُسقط لسببٍ ما، رأت أكثر
+// مما تريد، لا أكثر مما تملك.
+let onlyGap = new URLSearchParams(location.search).get('gap') === '1';
 
 content.innerHTML = `
   <div class="page-head">
@@ -159,20 +172,38 @@ function deptLabel(c) {
 
 function render() {
   const wrap = $('#wrap');
-  if (!rows.length) {
-    wrap.innerHTML = emptyBlock('لا دوائر مطابقة', 'جرّبي تغيير المرشّحات.');
+
+  // قائمةٌ محلّية، لا تمسّ rows.
+  //
+  // فلو رُشِّحت rows نفسها لضاعت الدوائر الأخرى من الذاكرة، ولما وجد
+  // زرُّ «عرض كل الدوائر» شيئًا يُعيده.
+  const list = onlyGap
+    ? rows.filter((c) => !c.supervisor_id || !c.specialist_id)
+    : rows;
+
+  const banner = onlyGap ? `
+    <div class="alert warn" style="margin-bottom:12px">
+      <b>تعرضين الدوائر الناقصة طاقمًا</b> — ${fmtNum(list.length)} من ${fmtNum(rows.length)}.
+      <a href="#" id="showAllCircles">عرض كل الدوائر</a>
+    </div>` : '';
+
+  if (!list.length) {
+    wrap.innerHTML = banner + emptyBlock(
+      onlyGap ? 'كل دائرة لها مشرفة وأخصائية' : 'لا دوائر مطابقة',
+      onlyGap ? 'لم يبقَ نقصٌ في الطواقم.' : 'جرّبي تغيير المرشّحات.');
+    wireShowAllCircles();
     return;
   }
 
-  const active = rows.filter((c) => c.status === 'active').length;
-  const paused = rows.filter((c) => c.status === 'paused').length;
-  const sessions = rows.reduce((s, c) => s + (Number(c.sessions_done) || 0), 0);
-  const mine = rows.filter((c) => c.is_supervisor).length;
-  const maxS = Math.max(1, ...rows.map((c) => Number(c.sessions_done) || 0));
+  const active = list.filter((c) => c.status === 'active').length;
+  const paused = list.filter((c) => c.status === 'paused').length;
+  const sessions = list.reduce((s, c) => s + (Number(c.sessions_done) || 0), 0);
+  const mine = list.filter((c) => c.is_supervisor).length;
+  const maxS = Math.max(1, ...list.map((c) => Number(c.sessions_done) || 0));
 
-  wrap.innerHTML = `
+  wrap.innerHTML = banner + `
     <div class="tiles">
-      <div class="tile"><b>${fmtNum(rows.length)}</b><span>دائرة ظاهرة لكِ</span></div>
+      <div class="tile"><b>${fmtNum(list.length)}</b><span>دائرة ظاهرة لكِ</span></div>
       <div class="tile"><b>${fmtNum(active)}</b><span>نشطة</span></div>
       <div class="tile"><b>${fmtNum(paused)}</b><span>متوقفة</span></div>
       <div class="tile"><b>${fmtNum(sessions)}</b><span>جلسة منعقدة</span></div>
@@ -180,7 +211,7 @@ function render() {
     </div>
 
     <div class="cards">
-      ${rows.map((c) => `
+      ${list.map((c) => `
         <article class="cir">
           <header>
             <h3>${esc(c.name_ar)}</h3>
@@ -194,7 +225,13 @@ function render() {
             <dt>الإدارة</dt>
             <dd>${deptLabel(c)}</dd>
             <dt>المشرفة</dt>
-            <dd>${esc(c.supervisor ?? '—')}${c.is_supervisor ? ' <span class="muted">(أنا)</span>' : ''}</dd>
+            <dd>${esc(c.supervisor ?? '—')}${c.is_supervisor ? ' <span class="muted">(أنا)</span>' : ''}${
+              c.supervisor_phone && !c.is_supervisor
+                ? ` <a class="small" href="tel:${esc(c.supervisor_phone)}" dir="ltr">${esc(c.supervisor_phone)}</a>` : ''}</dd>
+            <dt>الأخصائية</dt>
+            <dd>${esc(c.specialist ?? '—')}${c.is_specialist ? ' <span class="muted">(أنا)</span>' : ''}${
+              c.specialist_phone && !c.is_specialist
+                ? ` <a class="small" href="tel:${esc(c.specialist_phone)}" dir="ltr">${esc(c.specialist_phone)}</a>` : ''}</dd>
             ${c.topic ? `<dt>الموضوع</dt><dd>${esc(c.topic)}</dd>` : ''}
             ${c.target_group ? `<dt>الفئة</dt><dd>${esc(c.target_group)}</dd>` : ''}
             ${c.age_group ? `<dt>العمر</dt><dd>${esc(c.age_group)}</dd>` : ''}
@@ -229,6 +266,19 @@ function render() {
   wrap.querySelectorAll('[data-edit]').forEach((b) => { b.onclick = () => editCircle(b.dataset.edit); });
   wrap.querySelectorAll('[data-asst]').forEach((b) => { b.onclick = () => assistants(b.dataset.asst); });
   wrap.querySelectorAll('[data-del]').forEach((b) => { b.onclick = () => removeCircle(b.dataset.del); });
+  wireShowAllCircles();
+}
+
+// «عرض كل الدوائر» يرفع الفلتر وينظّف الرابط معًا.
+function wireShowAllCircles() {
+  const a = $('#showAllCircles');
+  if (!a) return;
+  a.addEventListener('click', (e) => {
+    e.preventDefault();
+    onlyGap = false;
+    history.replaceState(null, '', location.pathname);
+    render();
+  });
 }
 
 /* ------------------------------------------------------------------
@@ -334,6 +384,14 @@ function editCircle(id) {
           </select>
         </div>
         <div class="field">
+          <label for="c_spc">الأخصائية</label>
+          <select class="input" id="c_spc">
+            <option value="">— بلا أخصائية —</option>
+            ${team.map((p) => `<option value="${p.id}"${
+              c?.specialist_id === p.id ? ' selected' : ''}>${esc(p.full_name)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field">
           <label for="c_status">الحالة</label>
           <select class="input" id="c_status">
             ${Object.entries(CIRCLE_STATUS).map(([k, v]) => `<option value="${k}"${
@@ -391,6 +449,7 @@ function editCircle(id) {
       code, name_ar: name,
       department_id: dlg.querySelector('#c_dept').value || null,
       supervisor_id: dlg.querySelector('#c_sup').value || null,
+      specialist_id: dlg.querySelector("#c_spc").value || null,
       status:        dlg.querySelector('#c_status').value,
       meeting_time:  q('#c_time') || null,
       topic:         q('#c_topic') || null,

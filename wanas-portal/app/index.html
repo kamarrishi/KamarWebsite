@@ -9,6 +9,12 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="../assets/portal.css">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#4a3728">
+<link rel="apple-touch-icon" href="/images/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="وَنَس">
+<script>if('serviceWorker'in navigator)addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));</script>
 </head>
 <body>
 
@@ -159,6 +165,17 @@ async function loadStats() {
 
   if (error) { box.innerHTML = errorBlock(error); return; }
 
+  // عدّادان إضافيان في دالة منفصلة.
+  //
+  // فُصلا عن dashboard_stats عمدًا: الأولى مُستقرّة ومُختبَرة، وإضافة حقلين
+  // إليها تعني تعديل دالة تعتمد عليها اللوحة كلها. وإن تعطّلت هذه الدالة
+  // لأي سبب، تبقى اللوحة تعمل بلا العدّادين، ولا تسقط الصفحة بأكملها.
+  let extra = {};
+  try {
+    const r = await sb.rpc('dashboard_extra');
+    if (!r.error && r.data) extra = r.data;
+  } catch { /* العدّادان تحسينٌ لا شرط */ }
+
   const cards = CARDS
     .filter((c) => !c.perms || canAny(...c.perms))
     .map((c) => `
@@ -176,6 +193,27 @@ async function loadStats() {
   if (data.my_tasks_open > 0) {
     personal.push(`<div class="alert info">لديك ${fmtNum(data.my_tasks_open)} مهمة مفتوحة.
       <a href="tasks/index.html?mine=1">عرض مهامي</a></div>`);
+  }
+
+  // تنبيهان إداريّان: من لم تدخل البوابة بعد، ودوائرُ بلا مشرفة.
+  //
+  // جُعلا تنبيهًا لا بطاقةً في الشبكة، لأن البطاقة رقمٌ يُقرأ ويُنسى،
+  // أما هذان فعملٌ لم يتمّ بعد. ولا يظهران إلا إذا كان العدد أكبر من صفر،
+  // فيختفيان من تلقاء نفسيهما حين يُغلَق النقص — وهذا هو المقصود.
+  if (extra.never_logged_in > 0) {
+    personal.push(`<div class="alert warn">
+      <b>${fmtNum(extra.never_logged_in)} من الفريق لم تدخل البوابة بعد</b>
+      — لم تُسلَّم كلمات المرور، أو سُلِّمت ولم تُستخدم.
+      <a href="admin/users.html?never=1">من هنّ؟</a></div>`);
+  }
+  if (extra.circles_no_supervisor > 0 || extra.circles_no_specialist > 0) {
+    const parts = [];
+    if (extra.circles_no_supervisor > 0) parts.push(`<b>${fmtNum(extra.circles_no_supervisor)} دائرة بلا مشرفة</b>`);
+    if (extra.circles_no_specialist > 0) parts.push(`<b>${fmtNum(extra.circles_no_specialist)} بلا أخصائية</b>`);
+    personal.push(`<div class="alert warn">
+      ${parts.join(' · ')}
+      — الدائرة بلا طاقمٍ لا تعمل.
+      <a href="circles/index.html?gap=1">عرض الناقص</a></div>`);
   }
 
   box.innerHTML = personal.join('') + `<div class="stat-grid">${cards}</div>`;

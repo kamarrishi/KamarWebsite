@@ -188,7 +188,12 @@ export async function renderShell(active, title) {
         </div>
       </div>
       <nav class="sb-nav"><ul>${navHtml}</ul></nav>
-      <div class="sb-foot">رفيقة النفس في وحدتها</div>
+      <div class="sb-foot">
+        <a href="${up}../tour/" style="color:inherit;display:block;margin-bottom:8px">
+          جولة: كيف أستخدم البوابة؟
+        </a>
+        رفيقة النفس في وحدتها
+      </div>
     </aside>
 
     <div class="main">

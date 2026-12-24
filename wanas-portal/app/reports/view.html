@@ -37,6 +37,12 @@
   .att svg { width:17px; height:17px; flex:none; opacity:.7 }
   .acts { display:flex; flex-wrap:wrap; gap:8px }
 </style>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#4a3728">
+<link rel="apple-touch-icon" href="/images/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="وَنَس">
+<script>if('serviceWorker'in navigator)addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));</script>
 </head>
 <body>
 
@@ -189,7 +195,7 @@ function render() {
 
         <div class="card" style="margin-top:16px">
           <h3 style="margin:0 0 10px; font-size:15px">التواريخ والمسؤوليات</h3>
-          <table class="table" style="font-size:13px">
+          <div class="table-wrap"><table class="tbl" style="font-size:13px">
             <tbody>
               <tr><td class="muted">أُنشئ</td><td>${fmtDateTime(R.created_at)}</td></tr>
               <tr><td class="muted">أُرسل</td><td>${R.submitted_at ? fmtDateTime(R.submitted_at) : '—'}</td></tr>
@@ -199,7 +205,7 @@ function render() {
               <tr><td class="muted">تاريخ الاعتماد</td><td>${R.approved_at ? fmtDateTime(R.approved_at) : '—'}</td></tr>
               ${R.archived_at ? `<tr><td class="muted">الأرشفة</td><td>${fmtDateTime(R.archived_at)}</td></tr>` : ''}
             </tbody>
-          </table>
+          </table></div>
           <p class="small muted" style="margin:10px 0 0">
             هذه الحقول لا تُكتب من الواجهة. تضعها القاعدة عند كل انتقال،
             ويمنع مُشغّل في الجدول أي تعديل مباشر عليها — حتى من صلاحية

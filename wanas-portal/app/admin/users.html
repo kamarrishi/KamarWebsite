@@ -9,6 +9,12 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="../../assets/portal.css">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#4a3728">
+<link rel="apple-touch-icon" href="/images/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="وَنَس">
+<script>if('serviceWorker'in navigator)addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));</script>
 </head>
 <body>
 
@@ -16,7 +22,7 @@
 import { sb, callAdminFn } from '../../assets/supabase.js';
 import { requireSession, profile, can } from '../../assets/auth.js';
 import {
-  renderShell, $, $$, esc, el, fmtDateTime, timeAgo, initials, loadingBlock,
+  renderShell, $, $$, esc, el, fmtNum, fmtDateTime, timeAgo, initials, loadingBlock,
   emptyBlock, errorBlock, modal, confirmDialog, toast, ICONS,
 } from '../../assets/ui.js';
 
@@ -90,7 +96,7 @@ async function loadUsers() {
 
   const { data, error } = await sb
     .from('profiles')
-    .select('id,full_name,email,phone,position_ar,is_active,must_change_password,last_sign_in_at,created_at,role_id,department_id,roles(name_ar,key),departments!department_id(name_ar)')
+    .select('id,full_name,email,phone,position_ar,is_active,must_change_password,last_sign_in_at,created_at,role_id,department_id,roles(name_ar,key),departments!department_id(name_ar),publish_on_site,publish_phone,public_title')
     .order('full_name');
 
   if (error) { box.innerHTML = errorBlock(error); return; }
@@ -98,9 +104,20 @@ async function loadUsers() {
   render();
 }
 
+// ?never=1 — من لم تدخل البوابة قط.
+//
+// المعيار هو last_sign_in_at، لا must_change_password.
+//
+// وكان الظنّ أولًا أن العلامة الثانية تكفي، حتى قُرئ الجدول فتبيّن أن سبعة
+// عشر حسابًا دخل، وأن ستة عشر منها ما زالت العلامة مرفوعة عليه لأن صاحبته
+// دخلت ولم تغيّر كلمتها بعد. فلو بُني الفلتر عليها لأظهر سبعة وعشرين اسمًا
+// بينما العدّاد يقول أحد عشر، ولظهر الخلل وكأنه في النظام لا في التعريف.
+let onlyNever = new URLSearchParams(location.search).get('never') === '1';
+
 function render() {
   const box = $('#list');
   const rows = users.filter((u) => {
+    if (onlyNever && !(u.is_active && !u.last_sign_in_at)) return false;
     if (filterStatus === 'active' && !u.is_active) return false;
     if (filterStatus === 'inactive' && u.is_active) return false;
     if (!filterText) return true;
@@ -110,12 +127,25 @@ function render() {
         || (u.position_ar ?? '').toLowerCase().includes(t);
   });
 
+  // لافتةٌ تقول إن القائمة مفلترة.
+  //
+  // الفلتر آتٍ من الرابط لا من مربّعات الصفحة، فلا شيء على الشاشة يدلّ عليه.
+  // ولولا هذه اللافتة لظنّت المستخدمة أن نصف فريقها اختفى.
+  const banner = onlyNever ? `
+    <div class="alert info" style="margin-bottom:12px">
+      <b>تعرضين من لم تدخل البوابة قط</b> — ${fmtNum(rows.length)} حسابًا.
+      <a href="#" id="showAll">عرض كل الحسابات</a>
+    </div>` : '';
+
   if (!rows.length) {
-    box.innerHTML = emptyBlock('لا توجد نتائج', 'جرّبي كلمة بحث أخرى أو غيّري الفلتر.');
+    box.innerHTML = banner + emptyBlock(
+      onlyNever ? 'الجميع دخل البوابة' : 'لا توجد نتائج',
+      onlyNever ? 'لا حساب بقي بلا دخول.' : 'جرّبي كلمة بحث أخرى أو غيّري الفلتر.');
+    wireShowAll();
     return;
   }
 
-  box.innerHTML = `
+  box.innerHTML = banner + `
     <div class="table-wrap">
     <table class="tbl">
       <thead><tr>
@@ -167,6 +197,19 @@ function render() {
       </tbody>
     </table>
     </div>`;
+  wireShowAll();
+}
+
+// «عرض كل الحسابات» يُنظّف الرابط أيضًا، فلا يعود الفلتر مع تحديث الصفحة.
+function wireShowAll() {
+  const a = $('#showAll');
+  if (!a) return;
+  a.addEventListener('click', (e) => {
+    e.preventDefault();
+    onlyNever = false;
+    history.replaceState(null, '', location.pathname);
+    render();
+  });
 }
 
 $('#q').addEventListener('input', (e) => { filterText = e.target.value.trim(); render(); });
@@ -219,6 +262,39 @@ function userForm(u = null) {
       </div>
     </div>
 
+    <fieldset style="border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:6px">
+      <legend style="padding:0 6px;font-size:13px;color:var(--brown-2)">الظهور على موقع وَنَس العام</legend>
+
+      <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer">
+        <input type="checkbox" id="f_pub" ${u?.publish_on_site ? 'checked' : ''}
+               style="margin-top:3px">
+        <span>
+          <b>تظهر على الموقع العام</b>
+          <span class="hint" style="display:block">
+            يُنشَر الاسم والمسمّى والدوائر فقط. البريد لا يُنشر أبدًا.
+          </span>
+        </span>
+      </label>
+
+      <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer;margin-top:10px">
+        <input type="checkbox" id="f_pubphone" ${u?.publish_phone ? 'checked' : ''}
+               style="margin-top:3px">
+        <span>
+          <b>يُنشر رقمها أيضًا</b>
+          <span class="hint" style="display:block">
+            مفتاحٌ منفصل عمدًا: موافقتها على نشر اسمها ليست موافقةً على نشر رقمها.
+            لا تفتحيه إلا إن أذِنت هي بذلك.
+          </span>
+        </span>
+      </label>
+
+      <div class="field" style="margin-top:10px">
+        <label for="f_pubtitle">المسمّى كما يظهر للناس</label>
+        <input class="input" id="f_pubtitle" value="${esc(u?.public_title ?? '')}"
+               placeholder="يُترك فارغًا ليظهر المنصب الوظيفي نفسه">
+      </div>
+    </fieldset>
+
     ${u ? '' : `
       <div class="alert info" style="margin-top:4px">
         <b>كلمة المرور الأولية</b>
@@ -241,6 +317,9 @@ function readForm() {
     department_id: $('#f_dept').value || null,
     position_ar: $('#f_position').value.trim() || null,
     phone: $('#f_phone').value.trim() || null,
+    publish_on_site: $('#f_pub').checked,
+    publish_phone: $('#f_pubphone').checked,
+    public_title: $('#f_pubtitle').value.trim() || null,
   };
 }
 

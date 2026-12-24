@@ -30,6 +30,12 @@
   .vrow { display:flex; align-items:center; gap:10px; padding:9px 0; border-bottom:1px solid var(--line) }
   .vrow:last-child { border-bottom:0 }
 </style>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#4a3728">
+<link rel="apple-touch-icon" href="/images/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="وَنَس">
+<script>if('serviceWorker'in navigator)addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));</script>
 </head>
 <body>
 
@@ -217,7 +223,7 @@ function renderFiles(rows) {
   }
 
   box.innerHTML = `
-    <div class="card"><div class="table-wrap"><table class="table">
+    <div class="card"><div class="table-wrap"><table class="tbl">
       <thead><tr>
         <th>الملف</th><th>الإصدار</th><th>الحجم</th>
         <th>آخر تحديث</th><th>رفعته</th><th></th>

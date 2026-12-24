@@ -15,3 +15,10 @@ wanas-portal/supabase/seed-demo.sql
 
 # نسخ احتياطية محلية — لا تُرفع
 *.backup-*
+
+# سكربتات إنشاء الحسابات — فيها بُرُد الفريق وأرقامهم، والمستودع عام
+wanas-portal/scripts/
+
+# مجلد عمل مؤقّت وإعداد معاينة محلي
+.tourwork/
+.claude/

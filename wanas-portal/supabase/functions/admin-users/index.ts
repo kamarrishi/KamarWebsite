@@ -29,11 +29,10 @@ function corsHeaders(origin: string | null): Record<string, string> {
   const allow = origin && ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0] ?? '';
   return {
     'Access-Control-Allow-Origin': allow,
-    // لا بد أن تُذكر هنا **كل** ترويسة ترسلها الواجهة، وإلا رفض
-    // المتصفحُ الطلبَ في الـ preflight قبل أن يصل إلى الدالة أصلًا.
-    // و`callAdminFn` في assets/supabase.js ترسل `apikey` كذلك — فغيابُها
-    // من هذه القائمة كان يمنع صفحة إدارة الحسابات من العمل في أي
-    // متصفح، لا في بيئة الاختبار وحدها.
+    // لا بد أن تُذكر هنا **كل** ترويسة ترسلها الواجهة، وإلا رفض المتصفحُ
+    // الطلبَ في الـpreflight قبل أن يصل إلى الدالة أصلًا — فلا يُسجَّل خطأ،
+    // ولا يرتفع عدّاد الأعطال، والصفحةُ لا تعمل في أي متصفح.
+    // و callAdminFn في assets/supabase.js ترسل apikey كذلك.
     'Access-Control-Allow-Headers':
       'authorization, content-type, apikey, x-client-info',
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
@@ -116,19 +115,12 @@ Deno.serve(async (req) => {
     return json({ error: 'طلب غير صالح' }, 400, origin);
   }
 
-  // اسمُ المتصلة ولقطةُ اسم من وقعت عليها العملية.
+  // اسمُ الفاعلة يُقرأ مرةً ويُكتب صراحةً.
   //
-  // و`actor_name` ليس ترفًا ولا تكرارًا لـ`actor_id`: هو **لقطةُ الاسم
-  // وقت العملية**، تبقى مقروءةً حتى لو حُذف الحساب بعدها أو تغيّر اسمه.
-  // وكان غيابُه يجعل أخطرَ سطرٍ في السجل — إيقافُ حساب — يُقرأ هكذا:
-  //
-  //     — | user.deactivate |
-  //
-  // أي «حدٌّ ما أوقف حدًّا ما». ولا يسدُّ ذلك أن `actor_id` مخزَّن:
-  // المعرِّفُ يُقرأ بوصلةٍ إلى جدولٍ قد لا يبقى فيه الصف.
-  //
-  // والمحفّزُ في 0002 يملأ هذا العمود من `auth.uid()` — لكنّ هذه الدالة
-  // تكتب بمفتاح الخدمة، فـ`auth.uid()` فيها فارغ. فتُملأ الحقول بيدنا.
+  // فالدالةُ تكتب في السجل بمفتاح الخدمة، و`auth.uid()` حينئذٍ فارغ،
+  // فلا يستطيع محفّزُ 0002 أن يملأ `actor_name`. وكان أولُ سطرٍ كتبته
+  // الدالةُ فعلًا: «— | user.deactivate | » — أي أن أحدًا أوقف أحدًا.
+  // وسجلٌّ يقول إن شيئًا حدث ولا يقول مَن فعله ليس سجلًّا.
   const { data: actorRow } = await admin
     .from('profiles').select('full_name').eq('id', callerId).maybeSingle();
   const actorName: string | null = actorRow?.full_name ?? null;
@@ -176,8 +168,21 @@ Deno.serve(async (req) => {
         if (error) return json({ error: error.message }, 400, origin);
 
         // المحفّز أنشأ الملف الشخصي؛ نكمل الحقول التي لا تمر بالـ metadata
+        // الإدارة والدور يُكتبان هنا صراحةً، لا عبر الـmetadata وحدها.
+        //
+        // فقد كان الاعتماد على المحفّز في 0002 يلتقطهما من
+        // raw_user_meta_data، ثم تبيّن بعد إنشاء أربعة عشر حسابًا أن
+        //  يصل فارغًا، فنشأت الحسابات بلا إدارة — وهي
+        // في نظامٍ كلُّ صلاحياته مبنيةٌ على الإدارة، حساباتٌ لا ترى شيئًا
+        // ولا يصلها إشعار.
+        //
+        // والكتابةُ هنا لا تُلغي المحفّز، بل تؤكّد عليه: إن نجح فلا ضرر،
+        // وإن أخفق كُتبت القيمة على أي حال.
         await admin.from('profiles').update({
           phone: body.phone ?? null,
+          role_id: body.role_id ?? undefined,
+          department_id: body.department_id ?? null,
+          position_ar: body.position_ar ?? null,
           must_change_password: true,
         }).eq('id', created.user!.id);
 
@@ -235,12 +240,13 @@ Deno.serve(async (req) => {
           await admin.auth.admin.signOut(body.user_id, 'global').catch(() => {});
         }
 
-        // وصفٌ مقروء: «أوقفت سارةُ حسابَ دانة» لا «user.deactivate».
-        // فالسجلُّ يُقرأ في لحظةِ سؤالٍ، لا يُفكَّك.
-        const target = await nameOf(body.user_id);
+        // ملخّصٌ يُقرأ كجملة، لا مفتاحٌ تقني. فالسجل يُقرأ بعد أشهر،
+        // ومن يقرؤه حينها لا يعرف ما يعنيه `user.deactivate`.
+        const whom = await nameOf(body.user_id);
         await log(body.is_active ? 'user.activate' : 'user.deactivate',
                   body.user_id,
-                  `${body.is_active ? 'فُعِّل' : 'أُوقف'} حساب «${target || body.user_id}»`,
+                  body.is_active ? `أُعيد تفعيل حساب «${whom}»`
+                                 : `أُوقف حساب «${whom}»`,
                   { is_active: body.is_active });
         return json({ ok: true }, 200, origin);
       }
@@ -255,6 +261,7 @@ Deno.serve(async (req) => {
 
         await admin.from('profiles').update({ must_change_password: true }).eq('id', body.user_id);
         await admin.auth.admin.signOut(body.user_id, 'global').catch(() => {});
+        // الكلمةُ نفسها لا تُكتب، ولا طولها، ولا أيُّ أثرٍ منها.
         await log('user.reset_password', body.user_id,
                   `أُعيد تعيين كلمة مرور «${await nameOf(body.user_id)}»`, null);
 
@@ -275,10 +282,8 @@ Deno.serve(async (req) => {
         if (error) return json({ error: error.message }, 400, origin);
 
         await admin.from('profiles').update({ must_change_password: true }).eq('id', body.user_id);
-        // ولا تُسجَّل كلمةُ المرور نفسها ولا طولُها ولا أيُّ أثرٍ منها:
-        // السجلُّ يقول «جرى تعيينُ كلمة»، لا ما هي.
         await log('user.set_password', body.user_id,
-                  `عُيِّنت كلمة مرور لـ«${await nameOf(body.user_id)}»`, null);
+                  `عُيّنت كلمة مرور لـ«${await nameOf(body.user_id)}»`, null);
         return json({ ok: true }, 200, origin);
       }
 

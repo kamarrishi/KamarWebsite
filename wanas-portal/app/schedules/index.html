@@ -29,6 +29,12 @@
   .vrow svg { width:16px; height:16px; flex:none; opacity:.7 }
   .ed-note { font-size:12.5px; color:var(--brown-3); margin:10px 0 0 }
 </style>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#4a3728">
+<link rel="apple-touch-icon" href="/images/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="وَنَس">
+<script>if('serviceWorker'in navigator)addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));</script>
 </head>
 <body>
 
@@ -77,6 +83,7 @@ function normalize(data) {
 
 function gridHtml(d, editable) {
   return `
+    <div class="table-wrap">
     <table class="gridtbl">
       <thead>
         <tr>
@@ -98,7 +105,8 @@ function gridHtml(d, editable) {
                  aria-label="حذف الصف">${ICONS.trash}</button></td>` : ''}
           </tr>`).join('')}
       </tbody>
-    </table>`;
+    </table>
+    </div>`;
 }
 
 /* قراءة الجدول من الـ DOM لا من حالة موازية: مصدر واحد للحقيقة، فلا

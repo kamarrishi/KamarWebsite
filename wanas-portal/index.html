@@ -10,6 +10,12 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/portal.css">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#4a3728">
+<link rel="apple-touch-icon" href="/images/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="وَنَس">
+<script>if('serviceWorker'in navigator)addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));</script>
 </head>
 <body>
 
@@ -59,6 +65,11 @@
       <button class="btn btn-ghost btn-block btn-sm" id="forgotBtn" type="button">
         نسيت كلمة المرور
       </button>
+
+      <a class="btn btn-ghost btn-block btn-sm" href="tour/"
+         style="margin-top:10px;text-decoration:none;text-align:center">
+        جولة: كيف أستخدم البوابة؟
+      </a>
 
       <p class="small muted" style="margin-top:22px;text-align:center">
         لا تملكين حسابًا؟ تُنشئ الحسابات إدارة المبادرة.
