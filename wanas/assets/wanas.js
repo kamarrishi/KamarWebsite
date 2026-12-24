@@ -199,15 +199,26 @@ var WANAS_BASE = (function () {
   }
 
   /* ---------- 3) الأخصائيات ---------- */
+  // تحويل الأرقام العربية-الهندية إلى لاتينية قبل أي معالجة.
+  //
+  // \d في جافاسكريبت لا تشمل ٠-٩ العربية، فـ \D تَعُدُّها حروفًا وتمسحها.
+  // ولولا هذا السطر لخرج من رقمٍ مكتوبٍ بالعربية نصٌّ فارغ، ولصار
+  // الرابط https://wa.me/ بلا رقم: زرٌّ يُفتح ولا يوصل إلى أحد.
+  function toLatinDigits(s) {
+    return String(s || '').replace(/[\u0660-\u0669]/g, function (c) {
+      return String.fromCharCode(c.charCodeAt(0) - 0x0660 + 48);
+    });
+  }
+
   // الرقم يُحفظ محليًا (01xxxxxxxxx) ويُشتق منه رابط واتساب الدولي
   function waDigits(num) {
-    var d = String(num || '').replace(/\D/g, '');
+    var d = toLatinDigits(num).replace(/\D/g, '');
     if (d.indexOf('0') === 0) d = '20' + d.slice(1);
     return d;
   }
   function waPretty(num) {
-    var d = String(num || '').replace(/\D/g, '');
-    if (d.length !== 11) return num;
+    var d = toLatinDigits(num).replace(/\D/g, '');
+    if (d.length !== 11) return d || num;
     return d.slice(0, 3) + ' ' + d.slice(3, 7) + ' ' + d.slice(7);
   }
 
@@ -441,11 +452,18 @@ var WANAS_BASE = (function () {
   function init() {
     applyLinks();
     renderCircles();
-    renderSpecialists();
-    renderTeam();
     renderVolunteering();
     chrome();
     observeNew(document);
+
+    // الأشخاص يُرسمون بعد وصولهم من البوابة، لا قبله.
+    //
+    // ولو رُسموا أولاً ثم أُعيد الرسم، لَلَمَحت الزائرة قائمةً ثم
+    // قائمةً أخرى. وأسوأ من الوميض أن يكون المعروض لحظتها اسمًا
+    // حُذف من البوابة.
+    var ready = window.WANAS_LIVE;
+    var draw = function () { renderSpecialists(); renderTeam(); };
+    if (ready && ready.then) { ready.then(draw, draw); } else { draw(); }
   }
 
   if (document.readyState === 'loading') {
