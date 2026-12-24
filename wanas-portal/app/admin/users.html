@@ -96,7 +96,7 @@ async function loadUsers() {
 
   const { data, error } = await sb
     .from('profiles')
-    .select('id,full_name,email,phone,position_ar,is_active,must_change_password,last_sign_in_at,created_at,role_id,department_id,roles(name_ar,key),departments!department_id(name_ar),publish_on_site,publish_phone,public_title')
+    .select('id,full_name,email,phone,position_ar,is_active,must_change_password,last_sign_in_at,created_at,role_id,department_id,roles(name_ar,key),departments!department_id(name_ar),publish_on_site,publish_phone,public_title,public_qualifications,public_interests')
     .order('full_name');
 
   if (error) { box.innerHTML = errorBlock(error); return; }
@@ -293,6 +293,20 @@ function userForm(u = null) {
         <input class="input" id="f_pubtitle" value="${esc(u?.public_title ?? '')}"
                placeholder="يُترك فارغًا ليظهر المنصب الوظيفي نفسه">
       </div>
+
+      <div class="field" style="margin-top:10px">
+        <label for="f_pubqual">المؤهلات</label>
+        <textarea class="input" id="f_pubqual" rows="2"
+          placeholder="كل مؤهل في سطر، أو افصلي بينها بفاصلة">${esc((u?.public_qualifications ?? []).join('\n'))}</textarea>
+        <span class="hint">مثال: ليسانس آداب — علم النفس</span>
+      </div>
+
+      <div class="field" style="margin-top:10px">
+        <label for="f_pubint">مجالات العمل</label>
+        <textarea class="input" id="f_pubint" rows="2"
+          placeholder="كل مجال في سطر، أو افصلي بينها بفاصلة">${esc((u?.public_interests ?? []).join('\n'))}</textarea>
+        <span class="hint">تظهر على الموقع كوسوم صغيرة تحت الاسم</span>
+      </div>
     </fieldset>
 
     ${u ? '' : `
@@ -302,6 +316,20 @@ function userForm(u = null) {
         وتُطالَب بتغييرها عند أول دخول.
       </div>`}
   `;
+}
+
+// السطر أو الفاصلة، أيّهما كتبت.
+//
+// ولم يُفرَض فاصلٌ واحد: منهنّ من تكتب سطرًا سطرًا ومنهنّ من تكتب
+// بالفواصل، وكلتاهما تقصد الشيء نفسه، فلا معنى لأن تخسر إحداهما ما كتبت.
+//
+// وتُسقَط الفراغات: فاصلةٌ زائدة في آخر السطر لا ينبغي أن تصير
+// وسمًا فارغًا على الموقع العام.
+function toList(v) {
+  return String(v || '')
+    .split(/[\n،,]+/)
+    .map((x) => x.trim())
+    .filter(Boolean);
 }
 
 function readForm() {
@@ -320,6 +348,8 @@ function readForm() {
     publish_on_site: $('#f_pub').checked,
     publish_phone: $('#f_pubphone').checked,
     public_title: $('#f_pubtitle').value.trim() || null,
+    public_qualifications: toList($('#f_pubqual').value),
+    public_interests: toList($('#f_pubint').value),
   };
 }
 
