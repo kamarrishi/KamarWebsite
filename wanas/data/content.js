@@ -974,6 +974,91 @@ window.WANAS_DATA = {
       whatsapp: "01009863482",
       photo: "",
       status: "active"
+    },
+
+    /* ----------------------------------------------------------------
+       الفريق الإداري — وصلت أسماؤه ومسمّياته من د. قمر في 24 ديسمبر 2026.
+       المسمّيات مكتوبة بصيغة المؤنث لتتسق مع «المديرة التنفيذية»
+       و«نائبة المديرة التنفيذية» المستعملتين في الموقع.
+       وصلت مع الأسماء عناوين بريد إلكتروني، ولم تُوضع هنا:
+       هذا الملف يُنزَّل من الموقع كما هو، فكل ما يُكتب فيه منشور فعليًا،
+       ونشر بريد شخصي يعرّضه للرسائل المزعجة ويحتاج موافقة صاحبته.
+       ---------------------------------------------------------------- */
+    {
+      /* رقية محمد مقيَّدة أيضًا ضمن الأخصائيات مشرفةً على
+         دائرة جلد الذات والنقد الداخلي، وهي نفسها. */
+      name: "رقية محمد",
+      role: "المديرة العامة للمبادرة",
+      titleText: "أخصائية نفسية",
+      qualifications: [], bio: "", duties: [],
+      section: ["management"],
+      whatsapp: "01099874353",
+      photo: "", status: "active"
+    },
+    {
+      name: "تقى زهران",
+      role: "مديرة إدارة الدوائر",
+      titleText: "", qualifications: [], bio: "", duties: [],
+      section: ["management"],
+      whatsapp: "",
+      photo: "", status: "active"
+    },
+    {
+      name: "نور محمد",
+      role: "مديرة إدارة الأخصائيات",
+      titleText: "", qualifications: [], bio: "", duties: [],
+      section: ["management"],
+      whatsapp: "",
+      photo: "", status: "active"
+    },
+    {
+      name: "شيماء نجم",
+      role: "مسؤولة الإعلان والتسويق",
+      titleText: "تيم ليدر السوشيال ميديا",
+      qualifications: [], bio: "", duties: [],
+      section: ["management"],
+      whatsapp: "",
+      photo: "", status: "active"
+    },
+    {
+      name: "نسمة مبروك",
+      role: "مسؤولة الموارد البشرية (HR)",
+      titleText: "", qualifications: [], bio: "", duties: [],
+      section: ["management"],
+      whatsapp: "",
+      photo: "", status: "active"
+    },
+    {
+      name: "سارة سامي",
+      role: "مسؤولة التدريب والتطوير",
+      titleText: "", qualifications: [], bio: "", duties: [],
+      section: ["management"],
+      whatsapp: "",
+      photo: "", status: "active"
+    },
+    {
+      name: "سلمى عمر",
+      role: "مسؤولة الحماية والخصوصية للمبادرة",
+      titleText: "", qualifications: [], bio: "", duties: [],
+      section: ["management"],
+      whatsapp: "",
+      photo: "", status: "active"
+    },
+    {
+      name: "إيمان الوليلي",
+      role: "مسؤولة العلاقات العامة والشراكات (PR)",
+      titleText: "", qualifications: [], bio: "", duties: [],
+      section: ["management"],
+      whatsapp: "",
+      photo: "", status: "active"
+    },
+    {
+      name: "هالة محمد",
+      role: "مديرة صفحة المبادرة على فيسبوك",
+      titleText: "", qualifications: [], bio: "", duties: [],
+      section: ["management"],
+      whatsapp: "",
+      photo: "", status: "active"
     }
   ],
 
