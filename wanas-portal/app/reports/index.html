@@ -153,7 +153,8 @@ function renderFilters() {
     renderFilters();
     load();
   });
-  if (canCreate) $('#bNew').addEventListener('click', newReport);
+  // بلا وسيط: الضغطةُ نفسها تُمرَّر كدائرةٍ لو أُسندت الدالةُ مباشرة.
+  if (canCreate) $('#bNew').addEventListener('click', () => newReport());
 }
 
 /* ------------------------------------------------------------------
@@ -223,7 +224,7 @@ function render(rows) {
    تقرير جديد — مسودة دائمًا
    ------------------------------------------------------------------ */
 
-function newReport() {
+function newReport(wantedCircle) {
   // سياسة reports_insert تفرض in_department، فعرض إدارة لا تنتمي إليها
   // يَعِد بما سترفضه القاعدة. نعرض ما تستطيع الكتابة فيه فقط.
   const mine = departments.filter((d) => myDeptIds.has(d.id));
@@ -255,7 +256,11 @@ function newReport() {
   // ترى الاثنتين والأربعين كلَّها بحكم إدارتها، فلو اختير لها أولُ
   // ما تراه لنُسب التقريرُ إلى دائرةٍ بالقرعة. فالمعيارُ أن تكون
   // أخصائيتَها أو مشرفتَها، لا أن تكون قادرةً على قراءتها.
-  const ownCircles = myCircles.filter((c) =>
+  // وإن جاءت من صفحة الدوائر وهي واقفةٌ على واحدةٍ بعينها، فتلك
+  // دائرتُها في هذا التقرير، سواءٌ أكانت تقودها أم تكتب عنها.
+  const asked = wantedCircle
+    ? myCircles.filter((c) => c.id === wantedCircle) : [];
+  const ownCircles = asked.length ? asked : myCircles.filter((c) =>
     c.specialist_id === me.id || c.supervisor_id === me.id);
   const otherCircles = myCircles.filter((c) => ownCircles.indexOf(c) === -1);
   const preselect = ownCircles.length > 0;
@@ -400,6 +405,14 @@ if (d.error) {
   myCircles = cir.error ? [] : (cir.data ?? []);
   renderFilters();
   await load();
+
+  // آتيةً من دائرتها: يُفتح النموذجُ على الفور وهي فيه. ولا يُفتح
+  // إن لم يكن لها أن تُنشئ، ولا إن كان المعرَّفُ لدائرةٍ لا تقرأها،
+  // فالرابطُ لا يمنح ما لا تمنحه السياسة.
+  const wanted = new URLSearchParams(location.search).get('circle');
+  if (wanted && canCreate && myCircles.some((c) => c.id === wanted)) {
+    newReport(wanted);
+  }
 }
 </script>
 

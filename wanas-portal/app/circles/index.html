@@ -251,6 +251,8 @@ function render() {
           ${c.notes ? `<p class="small muted" style="margin:0">${esc(c.notes)}</p>` : ''}
 
           <footer>
+            ${can('reports.create')
+              ? `<button class="btn btn-ghost btn-sm" data-rep="${c.id}">${ICONS.file || ''} تقرير عن هذه الدائرة</button>` : ''}
             ${c.can_manage || c.is_supervisor || c.is_assistant
               ? `<button class="btn btn-ghost btn-sm" data-prog="${c.id}">تسجيل جلسة</button>` : ''}
             ${c.can_manage ? `
@@ -262,6 +264,10 @@ function render() {
         </article>`).join('')}
     </div>`;
 
+  // التقريرُ يُكتب من حيث تقف، لا من قائمةٍ تبدأ من فراغ.
+  wrap.querySelectorAll('[data-rep]').forEach((b) => {
+    b.onclick = () => { location.href = '../reports/?circle=' + encodeURIComponent(b.dataset.rep); };
+  });
   wrap.querySelectorAll('[data-prog]').forEach((b) => { b.onclick = () => progress(b.dataset.prog); });
   wrap.querySelectorAll('[data-edit]').forEach((b) => { b.onclick = () => editCircle(b.dataset.edit); });
   wrap.querySelectorAll('[data-asst]').forEach((b) => { b.onclick = () => assistants(b.dataset.asst); });
