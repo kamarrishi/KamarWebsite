@@ -53,6 +53,7 @@ const myDeptIds = new Set((myDepartments() ?? []).map((d) => d.id));
 
 let departments = [];
 let types = [];
+let myCircles = [];
 
 content.innerHTML = `
   <div class="page-head">
@@ -231,6 +232,26 @@ function newReport() {
     return;
   }
 
+  // ما يعرفه النظامُ لا يُسأل عنه. الشهرُ الجاري فترةً، والعنوانُ
+  // مكتوبٌ من الدائرة والشهر، والإدارةُ تُختار وحدها إن كانت واحدة.
+  // ويبقى للمرأة أن تكتب ما حدث، وهو وحده ما لا يعرفه النظام.
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const iso = (dt) => `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
+  const monthStart = iso(new Date(now.getFullYear(), now.getMonth(), 1));
+  const today = iso(now);
+  const MONTHS = ['يناير','فبراير','مارس','أبريل','مايو','يونيو',
+                  'يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
+  const monthLabel = `${MONTHS[now.getMonth()]} ${now.getFullYear()}`;
+
+  const titleFor = (circleName) => circleName
+    ? `تقرير ${circleName} — ${monthLabel}`
+    : `تقرير ${monthLabel}`;
+
+  const oneDept = mine.length === 1;
+  const hasCircles = myCircles.length > 0;
+  const firstCircle = hasCircles ? myCircles[0] : null;
+
   const dlg = document.createElement('dialog');
   dlg.className = 'modal wide';
   dlg.innerHTML = `
@@ -242,37 +263,59 @@ function newReport() {
         يُحفظ التقرير <b>مسودةً</b> ويبقى لكِ وحدكِ حتى ترسليه للمراجعة.
         لا تُدرَج في التقارير الإدارية أسماء المشاركات ولا أي تفاصيل خاصة بهن.
       </p>
+
+      ${hasCircles ? `
       <div class="field">
-        <label for="n_title">عنوان التقرير *</label>
-        <input class="input" id="n_title" maxlength="200" placeholder="تقرير شهر ديسمبر — إدارة…">
-      </div>
-      <div class="grid-2">
-        <div class="field">
-          <label for="n_dept">الإدارة *</label>
-          <select class="input" id="n_dept">
-            ${mine.map((d) => `<option value="${d.id}">${esc(d.name_ar)}</option>`).join('')}
-          </select>
-        </div>
-        <div class="field">
-          <label for="n_type">نوع التقرير</label>
-          <select class="input" id="n_type">
-            <option value="">— بلا نوع —</option>
-            ${types.map((t) => `<option value="${t.id}">${esc(t.name_ar)}</option>`).join('')}
-          </select>
-        </div>
-        <div class="field">
-          <label for="n_from">بداية الفترة</label>
-          <input class="input" type="date" id="n_from">
-        </div>
-        <div class="field">
-          <label for="n_to">نهاية الفترة</label>
-          <input class="input" type="date" id="n_to">
-        </div>
-      </div>
+        <label for="n_circle">الدائرة</label>
+        <select class="input" id="n_circle">
+          ${myCircles.map((c, i) => `<option value="${c.id}"${i === 0 ? ' selected' : ''}>${esc(c.name_ar)}</option>`).join('')}
+          <option value="">— لا يخصّ دائرةً بعينها —</option>
+        </select>
+      </div>` : ''}
+
       <div class="field">
-        <label for="n_summary">ملخّص</label>
-        <textarea class="input" id="n_summary" rows="3" placeholder="ملخّص تنفيذي مختصر"></textarea>
+        <label for="n_summary">ما الذي جرى في هذه الفترة؟</label>
+        <textarea class="input" id="n_summary" rows="6"
+          placeholder="اكتبي بحرّيتك: ما سار جيدًا، وما واجهكِ، وما تحتاجين فيه إلى الإدارة. ولا تذكري أسماء المشاركات."></textarea>
       </div>
+
+      <details style="margin-top:4px">
+        <summary class="small muted" style="cursor:pointer">
+          العنوان والفترة — مكتوبةٌ لكِ، وتعدّلينها إن شئتِ
+        </summary>
+        <div style="padding-top:12px">
+          <div class="field">
+            <label for="n_title">عنوان التقرير *</label>
+            <input class="input" id="n_title" maxlength="200"
+                   value="${esc(titleFor(firstCircle ? firstCircle.name_ar : ''))}">
+          </div>
+          <div class="grid-2">
+            ${oneDept ? `<input type="hidden" id="n_dept" value="${mine[0].id}">` : `
+            <div class="field">
+              <label for="n_dept">الإدارة *</label>
+              <select class="input" id="n_dept">
+                ${mine.map((d) => `<option value="${d.id}">${esc(d.name_ar)}</option>`).join('')}
+              </select>
+            </div>`}
+            ${types.length ? `
+            <div class="field">
+              <label for="n_type">نوع التقرير</label>
+              <select class="input" id="n_type">
+                <option value="">— بلا نوع —</option>
+                ${types.map((t) => `<option value="${t.id}">${esc(t.name_ar)}</option>`).join('')}
+              </select>
+            </div>` : `<input type="hidden" id="n_type" value="">`}
+            <div class="field">
+              <label for="n_from">بداية الفترة</label>
+              <input class="input" type="date" id="n_from" value="${monthStart}">
+            </div>
+            <div class="field">
+              <label for="n_to">نهاية الفترة</label>
+              <input class="input" type="date" id="n_to" value="${today}">
+            </div>
+          </div>
+        </div>
+      </details>
     </div>
     <div class="m-foot">
       <button class="btn btn-primary" id="nSave">إنشاء المسودة</button>
@@ -287,6 +330,17 @@ function newReport() {
   dlg.querySelector('#nClose').onclick = close;
   dlg.querySelector('#nCancel').onclick = close;
 
+  // العنوانُ يتبع الدائرةَ ما دامت صاحبتُه لم تكتبه بنفسها. فإن كتبته
+  // مرةً، فهو لها، ولا يُبدَّل تحت يدها.
+  const titleEl = dlg.querySelector('#n_title');
+  let titleTouched = false;
+  titleEl.addEventListener('input', () => { titleTouched = true; });
+  dlg.querySelector('#n_circle')?.addEventListener('change', (e) => {
+    if (titleTouched) return;
+    const c = myCircles.find((x) => x.id === e.target.value);
+    titleEl.value = titleFor(c ? c.name_ar : '');
+  });
+
   dlg.querySelector('#nSave').onclick = async () => {
     const title = dlg.querySelector('#n_title').value.trim();
     if (!title) { fail('العنوان مطلوب.'); return; }
@@ -299,6 +353,7 @@ function newReport() {
       department_id:  dlg.querySelector('#n_dept').value,
       author_id:      me.id,
       report_type_id: dlg.querySelector('#n_type').value || null,
+      circle_id:      dlg.querySelector('#n_circle')?.value || null,
       period_start:   from,
       period_end:     to,
       summary:        dlg.querySelector('#n_summary').value.trim() || null,
@@ -316,15 +371,19 @@ function newReport() {
    الإقلاع
    ------------------------------------------------------------------ */
 
-const [d, t] = await Promise.all([
+const [d, t, cir] = await Promise.all([
   sb.from('departments').select('id,name_ar').eq('is_active', true).order('sort_order'),
   sb.from('report_types').select('id,name_ar').eq('is_active', true).order('name_ar'),
+  // دوائرها هي. سياسة circles_read تتكفّل بالباقي: لا يصل إلا ما لها
+  // أن تقرأه، فإن لم تكن على دائرة عادت القائمة فارغة ولم تُعرض الخانة.
+  sb.from('circles').select('id,name_ar').eq('status', 'active').order('name_ar'),
 ]);
 if (d.error) {
   $('#wrap').innerHTML = errorBlock('تعذّر تحميل الإدارات', d.error.message);
 } else {
   departments = d.data ?? [];
   types = t.error ? [] : (t.data ?? []);
+  myCircles = cir.error ? [] : (cir.data ?? []);
   renderFilters();
   await load();
 }
