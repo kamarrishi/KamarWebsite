@@ -77,6 +77,7 @@ const I = (d, extra = '') =>
 export const ICONS = {
   dashboard: I('<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>'),
   departments: I('<path d="M3 21h18M5 21V7l7-4 7 4v14"/><path d="M9 21v-5h6v5"/>'),
+  user: I('<circle cx="12" cy="8" r="3.6"/><path d="M5 20c0-3.6 3.1-6 7-6s7 2.4 7 6"/>'),
   team: I('<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><path d="M17 11a2.8 2.8 0 1 0 0-5.6"/><path d="M18 20c0-2.4-1-4.2-2.5-5.2"/>'),
   reports: I('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/>'),
   review: I('<path d="M9 11l2.5 2.5L16 9"/><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>'),
@@ -121,6 +122,7 @@ export const NAV = [
   { group: 'المتابعة' },
   { id: 'dashboard',     label: 'لوحة التحكم',        href: 'index.html',               icon: 'dashboard' },
   { id: 'notifications', label: 'الإشعارات',          href: 'notifications/index.html', icon: 'bell' },
+  { id: 'profile',       label: 'ملفّي',              href: 'profile.html',             icon: 'user' },
 
   { group: 'العمل اليومي' },
   { id: 'reports',       label: 'التقارير',           href: 'reports/index.html',       icon: 'reports' },
@@ -216,11 +218,14 @@ export async function renderShell(active, title) {
         </a>
 
         <div class="who">
-          <div class="av">${esc(initials(p?.full_name))}</div>
-          <div>
-            <b>${esc(p?.full_name ?? '')}</b>
-            <small>${esc(p?.role_name ?? '')}</small>
-          </div>
+          <a href="${up}profile.html" style="display:flex;gap:10px;align-items:center;color:inherit;text-decoration:none"
+             title="ملفّي">
+            <div class="av">${esc(initials(p?.full_name))}</div>
+            <div>
+              <b>${esc(p?.full_name ?? '')}</b>
+              <small>${esc(p?.role_name ?? '')}</small>
+            </div>
+          </a>
           <button class="icon-btn" id="logoutBtn" aria-label="تسجيل الخروج" title="تسجيل الخروج">
             ${ICONS.logout}
           </button>
