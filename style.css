@@ -329,3 +329,34 @@
   [data-reveal="right"],[data-reveal="left"]{transform:translateY(22px)}
   .hero-art::before{display:none}
 }
+
+/* ---------------------------------------------------------------
+   أزرار مشاركة المقال
+   تظهر للزائرة أيضًا، لا للكاتبة وحدها: مشاركة القرّاء
+   هي ما يجلب قرّاءً جددًا.
+   --------------------------------------------------------------- */
+.share-box{
+  margin:46px 0 0;padding:24px 0 0;border-top:1px solid var(--line);
+}
+.share-box > p{
+  margin:0 0 14px;font-size:14px;color:var(--muted);
+}
+.share-row{display:flex;flex-wrap:wrap;gap:10px}
+.share-btn{
+  display:inline-flex;align-items:center;gap:8px;
+  padding:10px 20px;border-radius:999px;border:1px solid var(--line);
+  background:var(--white);color:var(--olive);
+  font-family:inherit;font-size:14px;font-weight:600;cursor:pointer;
+  text-decoration:none;line-height:1;
+  transition:border-color .25s var(--ease-out),color .25s var(--ease-out),transform .2s var(--ease-out);
+}
+.share-btn:hover{border-color:var(--gold);color:var(--gold-deep);transform:translateY(-2px)}
+.share-btn:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+.share-btn svg{width:17px;height:17px;flex:none}
+/* يظهر بعد نسخ الرابط، ويُعلن لقارئات الشاشة */
+.share-done{
+  margin:12px 0 0;font-size:13px;color:var(--gold-deep);min-height:1em;
+}
+@media (max-width:520px){
+  .share-btn{flex:1 1 auto;justify-content:center;padding:13px 20px}
+}

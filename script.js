@@ -344,3 +344,51 @@ if (heroArt && artFrame && !reduceMotion && window.matchMedia('(hover:hover)').m
     artFrame.style.transform = '';
   });
 }
+
+/* ---------------------------------------------------------------
+   3.6 — أزرار مشاركة المقال
+   تُبنى الروابط من عنوان الصفحة الحقيقي وقت الضغط، فلا يحتاج
+   كل مقال جديد إلى كتابة رابطه بيده.
+   --------------------------------------------------------------- */
+(function () {
+  var box = document.querySelector('.share-box');
+  if (!box) return;
+
+  var url = (document.querySelector('link[rel=canonical]') || {}).href || location.href;
+  var title = (document.querySelector('meta[property="og:title"]') || {}).content
+           || document.title.split('|')[0].trim();
+
+  var fb = box.querySelector('[data-share="facebook"]');
+  if (fb) fb.href = 'https://www.facebook.com/sharer/sharer.php?u=' + encodeURIComponent(url);
+
+  var wa = box.querySelector('[data-share="whatsapp"]');
+  if (wa) wa.href = 'https://wa.me/?text=' + encodeURIComponent(title + '\n' + url);
+
+  var copy = box.querySelector('[data-share="copy"]');
+  var note = box.querySelector('.share-done');
+  if (!copy) return;
+
+  function say(msg) {
+    if (!note) return;
+    note.textContent = msg;
+    setTimeout(function () { note.textContent = ''; }, 3000);
+  }
+
+  copy.addEventListener('click', function () {
+    /* clipboard API لا يعمل خارج https، فيبقى التحديد اليدوي بديلًا */
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(url).then(
+        function () { say('اتنسخ الرابط ✓'); },
+        function () { say('مقدرناش ننسخ — انسخي الرابط من شريط المتصفح.'); }
+      );
+    } else {
+      var t = document.createElement('textarea');
+      t.value = url; t.setAttribute('readonly', '');
+      t.style.position = 'fixed'; t.style.opacity = '0';
+      document.body.appendChild(t); t.select();
+      try { document.execCommand('copy'); say('اتنسخ الرابط ✓'); }
+      catch (e) { say('مقدرناش ننسخ — انسخي الرابط من شريط المتصفح.'); }
+      document.body.removeChild(t);
+    }
+  });
+})();
