@@ -250,7 +250,14 @@ function newReport() {
 
   const oneDept = mine.length === 1;
   const hasCircles = myCircles.length > 0;
-  const firstCircle = hasCircles ? myCircles[0] : null;
+
+  // الاختيارُ المسبق لمن لها دوائرُها هي. أما من ترى الدوائرَ كلَّها
+  // بحكم دورها — الإدارةُ العليا ومديرةُ الدوائر — فلا دائرةَ لها
+  // تُختار نيابةً عنها، ولو اختيرت لنُسب التقريرُ إلى دائرةٍ بالقرعة.
+  // فتبدأ عندها القائمةُ بـ«لا يخصّ دائرةً بعينها»، وتختار إن أرادت.
+  const seesAll = can('circles.view_all');
+  const preselect = hasCircles && !seesAll;
+  const firstCircle = preselect ? myCircles[0] : null;
 
   const dlg = document.createElement('dialog');
   dlg.className = 'modal wide';
@@ -268,8 +275,9 @@ function newReport() {
       <div class="field">
         <label for="n_circle">الدائرة</label>
         <select class="input" id="n_circle">
-          ${myCircles.map((c, i) => `<option value="${c.id}"${i === 0 ? ' selected' : ''}>${esc(c.name_ar)}</option>`).join('')}
-          <option value="">— لا يخصّ دائرةً بعينها —</option>
+          ${preselect ? '' : '<option value="" selected>— لا يخصّ دائرةً بعينها —</option>'}
+          ${myCircles.map((c, i) => `<option value="${c.id}"${preselect && i === 0 ? ' selected' : ''}>${esc(c.name_ar)}</option>`).join('')}
+          ${preselect ? '<option value="">— لا يخصّ دائرةً بعينها —</option>' : ''}
         </select>
       </div>` : ''}
 
