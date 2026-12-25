@@ -1,0 +1,255 @@
+﻿<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>طلبات الانضمام | وَنَس</title>
+<link rel="icon" href="../../images/favicon-64.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/portal.css">
+<style>
+  .filters { display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; margin-bottom:18px }
+  .filters .field { margin:0 }
+  .filters .input { min-width:150px }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr));
+           gap:13px; margin-bottom:22px }
+  .tile { background:var(--surface); border:1px solid var(--line); border-radius:13px; padding:15px }
+  .tile b { display:block; font-size:26px; color:var(--brown); line-height:1.3 }
+  .tile span { font-size:13px; color:var(--brown-3) }
+  .tile.warn b { color:#9c4a2f }
+  .rq { background:var(--surface); border:1px solid var(--line); border-radius:12px;
+        padding:14px 15px; margin-bottom:11px; display:flex; flex-direction:column; gap:8px }
+  .rq.new { border-inline-start:3px solid var(--accent) }
+  .rq h4 { margin:0; font-size:15px; color:var(--brown); line-height:1.5 }
+  .rq .meta { font-size:12.5px; color:var(--brown-3);
+              display:flex; flex-wrap:wrap; gap:4px 14px }
+  .rq .acts { display:flex; gap:7px; flex-wrap:wrap; align-items:center; margin-top:2px }
+  .rq .acts .input { min-width:135px; font-size:13px; padding:5px 9px }
+  .rq .note { font-size:12.5px; color:var(--brown-2); background:var(--bg-2);
+              border-radius:8px; padding:7px 10px; line-height:1.7 }
+  .waited { color:#9c4a2f; font-weight:600 }
+  .pill { display:inline-block; font-size:11.5px; padding:2px 9px; border-radius:99px;
+          background:var(--bg-3); color:var(--brown-2) }
+</style>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#4a3728">
+<link rel="apple-touch-icon" href="/images/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="وَنَس">
+<script>if('serviceWorker'in navigator)addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));</script>
+</head>
+<body>
+
+<script type="module">
+import { sb } from '../../assets/supabase.js';
+import { requireSession } from '../../assets/auth.js';
+import {
+  renderShell, $, esc, fmtNum, fmtDate, timeAgo, loadingBlock, emptyBlock,
+  errorBlock, toast, ICONS, can,
+} from '../../assets/ui.js';
+
+await requireSession();
+const content = await renderShell('join_requests', 'طلبات الانضمام');
+
+const mayManage = can('join_requests.manage');
+
+const STATUS = {
+  new:       'جديد',
+  assigned:  'مُسنَد',
+  contacted: 'جرى التواصل',
+  joined:    'انضمّت',
+  closed:    'مغلق',
+};
+
+let rows = [];
+let team = [];
+const F = { status: '', search: '' };
+
+content.innerHTML = `
+  <div class="page-head">
+    <h2>طلبات الانضمام</h2>
+    <p>
+      الطلبات الواردة من استمارة الانضمام على الموقع العام. يصل منها الاسم
+      ووسيلة التواصل والدائرة المطلوبة فقط — وما كتبته الطالبة عن حالها
+      يبقى في الاستمارة، لا يُنقل إلى هنا.
+    </p>
+  </div>
+  <div id="tiles"></div>
+  <div class="filters" id="filters"></div>
+  <div id="wrap">${loadingBlock()}</div>
+`;
+
+/* ------------------------------------------------------------------ */
+
+function renderTiles() {
+  // الانتظار هو ما يُقاس هنا، لا العدد.
+  //
+  // فمئة طلبٍ قُرئت وأُسنِدت حالٌ طيّبة، وطلبٌ واحد مضى عليه أسبوعان
+  // بلا ردٍّ حالٌ سيّئة. والرقم الأول وحده لا يكشف الثاني.
+  const open = rows.filter((r) => r.status === 'new');
+  const week = Date.now() - 7 * 864e5;
+  const late = open.filter((r) => new Date(r.created_at).getTime() < week);
+
+  $('#tiles').innerHTML = `
+    <div class="tiles">
+      <div class="tile"><b>${fmtNum(rows.length)}</b><span>إجمالي الطلبات</span></div>
+      <div class="tile"><b>${fmtNum(open.length)}</b><span>لم يُفتح بعد</span></div>
+      <div class="tile ${late.length ? 'warn' : ''}">
+        <b>${fmtNum(late.length)}</b><span>منتظِرة أكثر من أسبوع</span>
+      </div>
+      <div class="tile">
+        <b>${fmtNum(rows.filter((r) => r.status === 'joined').length)}</b>
+        <span>انضممن فعلًا</span>
+      </div>
+    </div>`;
+}
+
+function renderFilters() {
+  $('#filters').innerHTML = `
+    <div class="field">
+      <label for="f_status">الحالة</label>
+      <select class="input" id="f_status">
+        <option value="">كل الحالات</option>
+        ${Object.entries(STATUS).map(([k, v]) =>
+          `<option value="${k}" ${F.status === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}
+      </select>
+    </div>
+    <div class="field">
+      <label for="f_q">بحث</label>
+      <input class="input" id="f_q" type="search" placeholder="اسم أو دائرة"
+             value="${esc(F.search)}">
+    </div>`;
+
+  $('#f_status').onchange = (e) => { F.status = e.target.value; renderList(); };
+  $('#f_q').oninput = (e) => { F.search = e.target.value; renderList(); };
+}
+
+function renderList() {
+  let list = rows;
+  if (F.status) list = list.filter((r) => r.status === F.status);
+  if (F.search.trim()) {
+    const q = F.search.trim();
+    list = list.filter((r) =>
+      (r.full_name ?? '').includes(q) || (r.circle_name ?? '').includes(q));
+  }
+
+  if (!list.length) {
+    $('#wrap').innerHTML = emptyBlock(
+      rows.length ? 'لا طلب يطابق البحث' : 'لم يصل طلبٌ بعد',
+      rows.length ? 'جرّبي تغيير الحالة أو كلمة البحث.'
+                  : 'الطلبات تصل من استمارة الانضمام على الموقع العام.');
+    return;
+  }
+
+  const week = Date.now() - 7 * 864e5;
+
+  $('#wrap').innerHTML = list.map((r) => {
+    const waiting = r.status === 'new' && new Date(r.created_at).getTime() < week;
+    const who = team.find((t) => t.id === r.assigned_to);
+    return `
+      <div class="rq ${r.status === 'new' ? 'new' : ''}">
+        <h4>${esc(r.full_name)} <span class="pill">${esc(STATUS[r.status] ?? r.status)}</span></h4>
+        <div class="meta">
+          <span>الدائرة: ${esc(r.circle_name)}</span>
+          ${r.age ? `<span>السن: ${fmtNum(r.age)}</span>` : ''}
+          <span>التواصل: ${esc(r.contact)}</span>
+          <span class="${waiting ? 'waited' : ''}">
+            وصل ${esc(timeAgo(r.created_at))}${waiting ? ' — بلا ردّ' : ''}
+          </span>
+          ${who ? `<span>المسؤولة: ${esc(who.full_name)}</span>` : ''}
+        </div>
+        ${r.note ? `<div class="note">${esc(r.note)}</div>` : ''}
+        ${mayManage ? `
+          <div class="acts">
+            <select class="input" data-status="${r.id}">
+              ${Object.entries(STATUS).map(([k, v]) =>
+                `<option value="${k}" ${r.status === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}
+            </select>
+            <select class="input" data-assign="${r.id}">
+              <option value="">— بلا مسؤولة —</option>
+              ${team.map((t) =>
+                `<option value="${t.id}" ${r.assigned_to === t.id ? 'selected' : ''}
+                  >${esc(t.full_name)}</option>`).join('')}
+            </select>
+            <button class="btn ghost sm" data-note="${r.id}">${ICONS.edit} ملاحظة</button>
+          </div>` : ''}
+      </div>`;
+  }).join('');
+
+  if (!mayManage) return;
+  document.querySelectorAll('[data-status]').forEach((el) => {
+    el.onchange = () => save(el.dataset.status, { status: el.value });
+  });
+  document.querySelectorAll('[data-assign]').forEach((el) => {
+    el.onchange = () => save(el.dataset.assign, { assigned_to: el.value || null });
+  });
+  document.querySelectorAll('[data-note]').forEach((el) => {
+    el.onclick = () => editNote(el.dataset.note);
+  });
+}
+
+/* ------------------------------------------------------------------ */
+
+async function save(id, patch) {
+  const { error, count } = await sb.from('join_requests')
+    .update(patch, { count: 'exact' }).eq('id', id);
+  if (error) { toast(error.message, 'error'); return; }
+  // RLS تمنع بصفر صفوف لا بخطأ: صفرٌ هنا رفضٌ لا نجاح
+  if (!count) { toast('لم يُحفظ — خارج نطاق صلاحيتك.', 'error'); return; }
+  toast('حُفظ.');
+  await load();
+}
+
+function editNote(id) {
+  const r = rows.find((x) => x.id === id);
+  const dlg = document.createElement('dialog');
+  dlg.className = 'modal';
+  dlg.innerHTML = `
+    <form method="dialog">
+      <h3>ملاحظة إدارية</h3>
+      <div class="field">
+        <label for="n_txt">${esc(r.full_name)} — ${esc(r.circle_name)}</label>
+        <textarea class="input" id="n_txt" rows="4"
+          placeholder="متابعة التواصل، أو سببُ الإغلاق.">${esc(r.note ?? '')}</textarea>
+        <p class="hint">
+          للمتابعة الإدارية وحدها. لا تُكتب هنا تفاصيل عن حال الطالبة
+          أو ما تمرّ به.
+        </p>
+      </div>
+      <div class="modal-acts">
+        <button class="btn ghost" value="cancel" type="submit">إلغاء</button>
+        <button class="btn" id="n_ok" type="button">حفظ</button>
+      </div>
+    </form>`;
+  document.body.appendChild(dlg);
+  dlg.showModal();
+  const close = () => { dlg.close(); dlg.remove(); };
+  dlg.querySelector('[value="cancel"]').onclick = close;
+  dlg.querySelector('#n_ok').onclick = async () => {
+    const v = dlg.querySelector('#n_txt').value.trim();
+    close();
+    await save(id, { note: v || null });
+  };
+}
+
+/* ------------------------------------------------------------------ */
+
+async function load() {
+  const [rq, tm] = await Promise.all([
+    sb.from('join_requests').select('*').order('created_at', { ascending: false }),
+    sb.from('profiles').select('id,full_name').eq('is_active', true).order('full_name'),
+  ]);
+  if (rq.error) { $('#wrap').innerHTML = errorBlock(rq.error); return; }
+  rows = rq.data ?? [];
+  team = tm.data ?? [];
+  renderTiles();
+  renderList();
+}
+
+renderFilters();
+await load();
+</script>
+</body>
+</html>

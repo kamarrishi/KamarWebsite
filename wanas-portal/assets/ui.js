@@ -133,6 +133,7 @@ export const NAV = [
   { id: 'departments',   label: 'إدارات وَنَس',       href: 'departments/index.html',   icon: 'departments' },
   { id: 'team',          label: 'أعضاء الفريق',       href: 'team/index.html',          icon: 'team' },
   { id: 'circles',       label: 'إدارة الدوائر',      href: 'circles/index.html',       icon: 'circles' },
+  { id: 'join_requests', label: 'طلبات الانضمام',     href: 'circles/requests.html',    icon: 'plus',    perms: ['join_requests.view'] },
 
   { group: 'التواصل' },
   { id: 'announcements', label: 'الإعلانات والتعاميم',href: 'announcements/index.html', icon: 'announcements' },
