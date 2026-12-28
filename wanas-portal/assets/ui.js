@@ -138,6 +138,7 @@ export const NAV = [
   { id: 'join_requests', label: 'طلبات الانضمام',     href: 'circles/requests.html',    icon: 'plus',    perms: ['join_requests.view'] },
 
   { group: 'التواصل' },
+  { id: 'topics',        label: 'الموضوعات الإدارية', href: 'topics/index.html',       icon: 'announcements', perms: ['topics.use', 'topics.view_all'] },
   { id: 'announcements', label: 'الإعلانات والتعاميم',href: 'announcements/index.html', icon: 'announcements' },
   { id: 'meetings',      label: 'سجل الاجتماعات',     href: 'meetings/index.html',      icon: 'meetings' },
 
