@@ -42,6 +42,8 @@ let customFrom = null, customTo = null;
 content.innerHTML = `
   <div class="page-head">
     <h2>أهلًا ${esc(p.full_name?.split(' ')[0] ?? '')}</h2>
+    ${canAny(['stats.view_all', 'users.manage'])
+      ? `<button class="btn btn-ghost btn-sm" id="bDigest">ملخّص الأسبوع</button>` : ''}
     <p>
       ${esc(p.role_name ?? '')}
       ${p.department_name ? ' · ' + esc(p.department_name) : ''}
@@ -343,6 +345,54 @@ async function loadAnnouncements() {
       </tbody>
     </table></div>`;
 }
+
+// ملخّصُ الأسبوع: نصٌّ يُنسخ إلى حيث يقرأ الفريقُ فعلًا. فالتنبيهُ لا
+// يخرج من البوابة، ومن لها تنبيهٌ لم تدخل بعده كثيرات.
+async function showDigest() {
+  const btn = $('#bDigest');
+  if (btn) { btn.disabled = true; btn.textContent = 'لحظة…'; }
+  const { data, error } = await sb.rpc('weekly_digest');
+  if (btn) { btn.disabled = false; btn.textContent = 'ملخّص الأسبوع'; }
+  if (error) { toast(error.message, 'error'); return; }
+
+  const dlg = document.createElement('dialog');
+  dlg.className = 'modal';
+  dlg.innerHTML = `
+    <div class="m-head"><h3>ملخّص الأسبوع</h3>
+      <button class="icon-btn" id="dX" aria-label="إغلاق">${ICONS.x}</button></div>
+    <div class="m-body">
+      <p class="small muted" style="margin-top:0">
+        انسخيه وضعيه في مجموعة الإدارة. وفيه أسماءُ من تنتظر ردًّا،
+        ولا أسماءَ لمن لم تدخل — تلك تُعدّ ولا تُسمّى.
+      </p>
+      <textarea class="input" id="dText" rows="14" readonly
+        style="font-size:13.5px;line-height:1.9"></textarea>
+    </div>
+    <div class="m-foot">
+      <button class="btn btn-primary" id="dCopy">نسخ النصّ</button>
+      <button class="btn btn-ghost" id="dNo">إغلاق</button>
+    </div>`;
+  document.body.append(dlg);
+  dlg.querySelector('#dText').value = data ?? '';
+  dlg.showModal();
+
+  const shut = () => { dlg.close(); dlg.remove(); };
+  dlg.querySelector('#dX').onclick = shut;
+  dlg.querySelector('#dNo').onclick = shut;
+  dlg.querySelector('#dCopy').onclick = async () => {
+    const box = dlg.querySelector('#dText');
+    try {
+      await navigator.clipboard.writeText(box.value);
+      toast('نُسخ. الصقيه في المجموعة.', 'ok');
+    } catch {
+      // بعضُ المتصفّحات تمنع النسخَ برمجيًّا، فيُحدَّد النصُّ لتنسخه بيدها.
+      box.removeAttribute('readonly'); box.select(); box.setAttribute('readonly', '');
+      toast('حُدِّد النصُّ — انسخيه بنفسكِ.', 'info');
+    }
+  };
+}
+
+if ($('#bDigest')) $('#bDigest').addEventListener('click', showDigest);
 
 await Promise.all([
   loadStats(),
