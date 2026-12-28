@@ -45,7 +45,7 @@ content.innerHTML = loadingBlock('جارٍ فتح ملفّك…');
 /* قراءةُ الملف كاملًا: my_session لا تُرجع المؤهلات والاهتمامات. */
 const { data: row, error } = await sb
   .from('profiles')
-  .select('id,full_name,email,phone,position_ar,avatar_path,publish_on_site,publish_phone,public_title,public_qualifications,public_interests')
+  .select('id,full_name,email,phone,position_ar,avatar_path,publish_on_site,publish_phone,email_notifications,public_title,public_qualifications,public_interests')
   .eq('id', me.id)
   .single();
 
@@ -127,6 +127,21 @@ content.innerHTML = `
         <span>أوافق على نشر رقمي للتواصل على الموقع العام</span>
       </label>
       <p class="muted" id="siteNote" style="margin-bottom:0"></p>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:18px">
+    <div class="card-head"><b>تنبيهاتُ البريد</b></div>
+    <div class="card-body">
+      <p class="muted" style="margin-top:0">
+        مرّةً في اليوم، وفيها ما يخصُّكِ وحدكِ: تقريرٌ يُنتظر منكِ،
+        أو موضوعٌ وُجّه إليكِ، أو ردٌّ عليه. ولا تصلكِ رسالةٌ إن لم
+        يكن ثَمّ جديد.
+      </p>
+      <label class="row" style="gap:10px;align-items:center;cursor:pointer">
+        <input type="checkbox" id="fMail" ${row.email_notifications ? 'checked' : ''}>
+        <span>أريد أن تصلني التنبيهاتُ على بريدي</span>
+      </label>
     </div>
   </div>
 
@@ -231,6 +246,19 @@ $('#fPubPhone').addEventListener('change', async (e) => {
     return;
   }
   toast(on ? 'سيظهر رقمكِ على الموقع' : 'لن يظهر رقمكِ على الموقع');
+});
+
+/* تنبيهاتُ البريد ------------------------------------------- */
+$('#fMail').addEventListener('change', async (e) => {
+  const on = e.target.checked;
+  const { error: er } = await sb.from('profiles')
+    .update({ email_notifications: on }).eq('id', me.id);
+  if (er) {
+    e.target.checked = !on;
+    toast('تعذّر الحفظ: ' + er.message);
+    return;
+  }
+  toast(on ? 'ستصلكِ التنبيهاتُ على بريدكِ' : 'لن تصلكِ رسائلُ بعد اليوم');
 });
 
 /* كلمة المرور -------------------------------------------------- */
