@@ -215,7 +215,7 @@ h1,h2{font-size:clamp(28px,3.6vw,42px);line-height:1.5;letter-spacing:-.5px;marg
 .person-wa bdi{unicode-bidi:isolate;letter-spacing:.3px}
 .person-wa:hover{background:var(--bg-3);border-color:var(--accent);transform:translateY(-1px)}
 
-/* المشرفات ومواعيد المجموعات داخل بطاقة الدائرة */
+/* مواعيد المجموعات داخل بطاقة الدائرة */
 .sessions{margin-top:14px;border-top:1px solid var(--line);padding-top:14px}
 .sessions h4{
   margin:0 0 9px;font-size:11px;font-weight:600;letter-spacing:.5px;
@@ -226,8 +226,7 @@ h1,h2{font-size:clamp(28px,3.6vw,42px);line-height:1.5;letter-spacing:-.5px;marg
   display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;
   font-size:12.5px;background:var(--bg-2);border-radius:9px;padding:8px 11px;
 }
-.sessions b{font-weight:600;color:var(--brown)}
-.sessions li>span{color:var(--brown-3);margin-inline-start:auto;white-space:nowrap}
+.sessions li>span{color:var(--brown-3);white-space:nowrap}
 .sessions i{flex:1 0 100%;font-style:normal;font-size:11px;color:var(--brown-3);opacity:.85}
 .tag{
   display:inline-block;font-size:11px;padding:3px 11px;border-radius:40px;

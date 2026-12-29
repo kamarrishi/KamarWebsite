@@ -30,10 +30,6 @@ var WANAS_BASE = (function () {
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
-  function firstLetter(name) {
-    var n = String(name || '').trim().replace(/^د\.\s*/, '');
-    return n ? n.charAt(0) : 'و';
-  }
   function visible(item) { return item && item.status !== 'archived'; }
   function isActive(item) { return item && item.status === 'active'; }
 
@@ -83,25 +79,20 @@ var WANAS_BASE = (function () {
     rows += row('الفئة العمرية', c.ages);
     rows += row('طبيعة اللقاءات', c.format);
 
-    // المجموعات: لكل مجموعة مشرفتها وموعدها.
-    // الدائرة الواحدة قد تُعقد أكثر من مرة بمشرفات مختلفة.
+    // المجموعات: لكل مجموعة موعدها، بلا اسم المشرفة.
+    // الدائرة الواحدة قد تُعقد أكثر من مرة.
     var ses = (c.sessions || []).filter(function (s) {
-      return s && (s.supervisor || s.day || s.time);
+      return s && (s.day || s.time);
     });
     var sessions = '';
     if (ses.length) {
-      // العنوان يتغيّر حسب ما هو متاح: مشرفة فقط، أو مشرفة وموعد
-      var anyWhen = ses.some(function (s) { return s.day || s.time; });
-      var head = anyWhen
-        ? (ses.length > 1 ? 'المجموعات ومواعيدها' : 'المشرفة والموعد')
-        : (ses.length > 1 ? 'المشرفات' : 'المشرفة');
+      var head = ses.length > 1 ? 'مواعيد اللقاءات' : 'موعد اللقاء';
       sessions =
         '<div class="sessions">' +
           '<h4>' + head + '</h4>' +
           '<ul>' + ses.map(function (s) {
             var when = [s.day, s.time].filter(Boolean).join(' · ');
             return '<li>' +
-              (s.supervisor ? '<b>' + esc(s.supervisor) + '</b>' : '') +
               (when ? '<span>' + esc(when) + '</span>' : '') +
               (s.alt ? '<i>موعد بديل: ' + esc(s.alt) + '</i>' : '') +
             '</li>';
@@ -157,12 +148,12 @@ var WANAS_BASE = (function () {
     fill(fGroup, 'group');
 
     // نص البحث لكل دائرة: الاسم والوصف والموضوع والفئة
-    // والتصنيفات وأسماء المشرفات وأيام اللقاءات
+    // والتصنيفات وأيام اللقاءات
     function haystack(c) {
       var parts = [c.name, c.description, c.topic, c.group, c.ages]
         .concat(c.tags || []);
       (c.sessions || []).forEach(function (s) {
-        parts.push(s.supervisor, s.day, s.time);
+        parts.push(s.day, s.time);
       });
       return parts.filter(Boolean).join(' ');
     }
@@ -198,159 +189,7 @@ var WANAS_BASE = (function () {
     draw();
   }
 
-  /* ---------- 3) الأخصائيات ---------- */
-  // تحويل الأرقام العربية-الهندية إلى لاتينية قبل أي معالجة.
-  //
-  // \d في جافاسكريبت لا تشمل ٠-٩ العربية، فـ \D تَعُدُّها حروفًا وتمسحها.
-  // ولولا هذا السطر لخرج من رقمٍ مكتوبٍ بالعربية نصٌّ فارغ، ولصار
-  // الرابط https://wa.me/ بلا رقم: زرٌّ يُفتح ولا يوصل إلى أحد.
-  function toLatinDigits(s) {
-    return String(s || '').replace(/[\u0660-\u0669]/g, function (c) {
-      return String.fromCharCode(c.charCodeAt(0) - 0x0660 + 48);
-    });
-  }
-
-  // الرقم يُحفظ محليًا (01xxxxxxxxx) ويُشتق منه رابط واتساب الدولي
-  function waDigits(num) {
-    var d = toLatinDigits(num).replace(/\D/g, '');
-    if (d.indexOf('0') === 0) d = '20' + d.slice(1);
-    return d;
-  }
-  function waPretty(num) {
-    var d = toLatinDigits(num).replace(/\D/g, '');
-    if (d.length !== 11) return d || num;
-    return d.slice(0, 3) + ' ' + d.slice(3, 7) + ' ' + d.slice(7);
-  }
-
-  function personCard(p, opts) {
-    opts = opts || {};
-    var photo = p.photo
-      ? '<img src="' + WANAS_BASE + 'images/' + esc(p.photo) + '" alt="">'
-      : esc(firstLetter(p.name));
-    // لوجو لا صورة شخصية: يُعرض كاملًا على خلفية فاتحة بدل أن يُقصّ
-    var avatarClass = 'avatar' + (p.photoFit === 'contain' ? ' avatar-logo' : '');
-
-    // bdi يعزل الرقم عن اتجاه الصفحة، وإلا انعكس ترتيب مجموعات الأرقام
-    var wa = p.whatsapp
-      ? '<a class="person-wa" href="https://wa.me/' + esc(waDigits(p.whatsapp)) + '"' +
-        ' target="_blank" rel="noopener">' +
-          '<span>واتساب</span>' +
-          '<bdi dir="ltr">' + esc(waPretty(p.whatsapp)) + '</bdi>' +
-          '<span aria-hidden="true">↗</span>' +
-        '</a>'
-      : '';
-
-    var chips = '';
-    if (opts.chips && opts.chips.length) {
-      chips = '<ul class="chips">' + opts.chips.map(function (t) {
-        return '<li>' + esc(t) + '</li>';
-      }).join('') + '</ul>';
-    }
-
-    var dl = '';
-    (opts.rows || []).forEach(function (r) {
-      if (!r[1] || (Array.isArray(r[1]) && !r[1].length)) return;
-      var v = Array.isArray(r[1]) ? r[1].join('، ') : r[1];
-      dl += '<div><span>' + r[0] + '</span><b>' + esc(v) + '</b></div>';
-    });
-
-    return '' +
-      '<article class="person" data-rv>' +
-        '<div class="person-head">' +
-          '<div class="' + avatarClass + '">' + photo + '</div>' +
-          '<div><h3>' + esc(p.name) + '</h3><span>' + esc(opts.subtitle || '') + '</span></div>' +
-        '</div>' +
-        (p.bio ? '<p>' + esc(p.bio) + '</p>' : '') +
-        chips +
-        (dl ? '<div class="dl">' + dl + '</div>' : '') +
-        wa +
-      '</article>';
-  }
-
-  function renderSpecialists() {
-    var wrap = $('#specialistsGrid');
-    if (!wrap) return;
-    var limit = parseInt(wrap.getAttribute('data-limit') || '0', 10);
-    var all = (DATA.specialists || []).filter(isActive);
-    var search = $('#specialistSearch');
-    var countEl = $('#specialistCount');
-
-    function hay(p) {
-      return [p.name, p.title, p.role]
-        .concat(p.interests || []).concat(p.circles || [])
-        .filter(Boolean).join(' ');
-    }
-
-    function draw() {
-      var q = search ? search.value.trim() : '';
-      var list = q ? all.filter(function (p) { return hay(p).indexOf(q) !== -1; }) : all;
-      if (limit > 0) list = list.slice(0, limit);
-
-      wrap.innerHTML = list.length
-        ? list.map(function (p) {
-            return personCard(p, {
-              subtitle: p.title,
-              chips: p.interests,
-              rows: [
-                ['المؤهلات', p.qualifications],
-                ['التدريبات', p.training],
-                ['الدور', p.role],
-                ['الدوائر', p.circles]
-              ]
-            });
-          }).join('')
-        : '<p class="empty">' + (q
-            ? 'لا توجد أخصائية مطابقة لبحثك.'
-            : 'سيتم عرض الأخصائيات المشاركات قريبًا.') + '</p>';
-
-      if (countEl) {
-        countEl.textContent = list.length ? 'عدد الأخصائيات: ' + list.length : '';
-      }
-      observeNew(wrap);
-    }
-
-    if (search) search.addEventListener('input', draw);
-    draw();
-  }
-
-  /* ---------- 4) فريق الإشراف والإدارة ---------- */
-  function inSection(member, key) {
-    var s = member.section;
-    if (!s) return false;
-    return Array.isArray(s) ? s.indexOf(key) !== -1 : s === key;
-  }
-
-  function renderTeam() {
-    $$('[data-team]').forEach(function (wrap) {
-      var key = wrap.getAttribute('data-team');
-      var limit = parseInt(wrap.getAttribute('data-limit') || '0', 10);
-      var list = (DATA.team || []).filter(function (m) {
-        return isActive(m) && (key === 'all' || inSection(m, key));
-      });
-      if (limit > 0) list = list.slice(0, limit);
-
-      // قسم بلا أعضاء يُخفى بالكامل بدل أن يظهر للزائرة فارغًا.
-      // يعود للظهور تلقائيًا بمجرد إضافة عضوة إلى هذا القسم.
-      var sec = wrap.closest ? wrap.closest('section') : null;
-      if (sec) sec.hidden = !list.length;
-
-      wrap.innerHTML = list.length
-        ? list.map(function (m) {
-            return personCard(m, {
-              subtitle: m.role,
-              chips: m.duties,
-              rows: [
-                ['الصفة', m.titleText],
-                ['المؤهلات', m.qualifications]
-              ]
-            });
-          }).join('')
-        : '<p class="empty">لا توجد بيانات معروضة في هذا القسم حاليًا.</p>';
-      observeNew(wrap);
-    });
-  }
-
-  /* ---------- 5) مجالات التطوع ---------- */
+  /* ---------- 3) مجالات التطوع ---------- */
   function renderVolunteering() {
     var wrap = $('#volunteerGrid');
     if (!wrap) return;
@@ -361,7 +200,7 @@ var WANAS_BASE = (function () {
     observeNew(wrap);
   }
 
-  /* ---------- 6) ظهور العناصر مع التمرير ---------- */
+  /* ---------- 4) ظهور العناصر مع التمرير ---------- */
   var io = null;
   if (!reduce && 'IntersectionObserver' in window) {
     io = new IntersectionObserver(function (entries) {
@@ -379,7 +218,7 @@ var WANAS_BASE = (function () {
     });
   }
 
-  /* ---------- 7) الهيدر والقائمة وزر الأعلى ---------- */
+  /* ---------- 5) الهيدر والقائمة وزر الأعلى ---------- */
   function chrome() {
     var hdr = $('.hdr');
     var nav = $('#nav');
@@ -455,15 +294,6 @@ var WANAS_BASE = (function () {
     renderVolunteering();
     chrome();
     observeNew(document);
-
-    // الأشخاص يُرسمون بعد وصولهم من البوابة، لا قبله.
-    //
-    // ولو رُسموا أولاً ثم أُعيد الرسم، لَلَمَحت الزائرة قائمةً ثم
-    // قائمةً أخرى. وأسوأ من الوميض أن يكون المعروض لحظتها اسمًا
-    // حُذف من البوابة.
-    var ready = window.WANAS_LIVE;
-    var draw = function () { renderSpecialists(); renderTeam(); };
-    if (ready && ready.then) { ready.then(draw, draw); } else { draw(); }
   }
 
   if (document.readyState === 'loading') {
