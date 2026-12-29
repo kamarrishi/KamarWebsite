@@ -74,7 +74,7 @@ publish.bat، فيتبع الفهرس ما في المجلد تلقائيًا.
 <ul><li>عنصر في قائمة، و<b>كلمة غامقة</b> بداخله.</li></ul>
 <blockquote><p>اقتباس أو آية.</p><cite>المصدر</cite></blockquote>
 <p class="article-closing">الفقرة الختامية البارزة.</p>
-<p class="article-sign">د. قمر ريشي</p>
+<p class="article-sign">قمر ريشي</p>
 
 
 ملاحظات
